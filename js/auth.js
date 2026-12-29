@@ -252,7 +252,7 @@
         setBusy(form, false);
         return;
       }
-      if (user && user.role === "admin") {
+      if (user && ["viewer", "editor", "super_admin", "admin"].indexOf(user.role) >= 0) {
         showMsg("loginMsg", "✓ Welcome, Admin! Opening the admin panel…", true);
         window.location.href = "/admin";
         return;
@@ -274,8 +274,16 @@
     });
   }
   function tokenFromUrl() {
-    try { return new URLSearchParams(location.search).get("token") || ""; }
-    catch (e) { return ""; }
+    try {
+      var q = new URLSearchParams(location.search);
+      return q.get("token") || q.get("code") || q.get("token_hash") || "";
+    } catch (e) { return ""; }
+  }
+  function hasAuthLink() {
+    try {
+      return !!tokenFromUrl() ||
+        /access_token=|error_description=/.test(location.hash || "");
+    } catch (e) { return false; }
   }
   function fieldIn(form, selectors) {
     for (var i = 0; i < selectors.length; i++) {
@@ -487,8 +495,9 @@
     var passEl = fieldIn(form, ['[name="new_password"]', '[name="password"]', "#rpPass", "#resetPass", 'input[type="password"]']);
     var confirmEl = fieldIn(form, ['[name="confirm_password"]', "#rpPass2", "#resetPass2"]);
     var pass = passEl ? passEl.value : "";
-    if (!token) return setMsg(msg,
-      "This reset link is missing its token. Please open the link from your email again, or request a new one.", false);
+    /* No token check here: Supabase recovery links carry a session
+       (hash tokens / PKCE code) that the client consumes on load, and
+       API.resetPassword rejects honestly if no valid session exists. */
     if (pass.length < 8) return setMsg(msg, "New password must be at least 8 characters.", false);
     if (confirmEl && confirmEl.value !== pass) return setMsg(msg, "The two passwords do not match.", false);
     if (!(await backendReadyOrMsg(msg))) return;
@@ -528,12 +537,9 @@
     var status = document.querySelector("[data-omt-verify-status]") || $("verifyEmailStatus");
     if (!status) return;
     var token = tokenFromUrl();
-    if (!token) {
-      status.textContent = "This verification link is missing its token. " +
-        "Please open the link from your email, or resend the verification email below.";
-      status.className = "msg err";
-      return;
-    }
+    /* Supabase confirmation links arrive with a session in the URL hash
+       (consumed by the client), not a ?token= — so always ask the API;
+       it rejects with a clear message when there is nothing to verify. */
     status.textContent = "Verifying your email…";
     status.className = "msg";
     API.ready().then(function (configured) {

@@ -1,29 +1,47 @@
 /* ============================================================================
-   Online MCQ Test — backend connection settings
+   Online MCQ Test — backend connection settings (Supabase)
    ============================================================================
-   API_BASE tells the website where its backend API lives.
+   The backend is Supabase (PostgreSQL + Auth + Storage + Row Level
+   Security). Project ref: qznnwvixjfbvznvxduoy, region ap-south-1
+   (Mumbai), Free plan.
 
-   - Leave it as "" (empty) while the backend is not deployed yet.
-     The site then honestly shows "Backend setup pending" and accounts /
-     live quizzes stay switched off. Browsing levels, subjects and
-     chapters keeps working.
+   - SUPABASE_URL + SUPABASE_ANON_KEY below are the project's public
+     frontend values. The anon/publishable key is SAFE to ship in the
+     browser: it only identifies the project, and every table is guarded
+     by Row Level Security (see supabase/migrations/). Students still
+     cannot read correct answers or write scores — the database rules
+     forbid it, not this file.
 
-   - When the backend is deployed ON THE SAME website (for example Vercel
-     serverless API routes under /api on onlinemcqtestapp.vercel.app),
-     keep API_BASE as "" — the site will find the API on its own origin
-     and switch itself on automatically after a health check.
+   - ⚠️  NEVER put the service-role key, the database password, or any
+       other secret in this file (or anywhere in the frontend). Those
+       bypass all security rules and belong only in the owner's password
+       manager / server-side environment variables.
 
-   - When the backend is deployed on a DIFFERENT address, set API_BASE to
-     that origin, with no trailing slash, for example:
-         API_BASE: "https://onlinemcqtest-api.vercel.app"
+   - IMPORTANT: keys existing does NOT mean the database is ready. On
+     page load js/api.js probes a real table (levels). Until the SQL
+     migrations in supabase/migrations/ have been run, that probe fails
+     and the site honestly shows "Backend setup pending" with accounts /
+     live quizzes switched off. Browsing levels, subjects and chapters
+     keeps working. If these values are ever emptied again, the site
+     makes zero backend requests and shows the same pending state.
 
-   ⚠️  NEVER put any key, password or secret in this file (or anywhere in
-       the frontend). Database passwords and session secrets belong ONLY
-       in the backend's server-side environment variables. This file only
-       holds a public web address.
+   - Auth email links (confirm email is ON in Supabase) redirect back to
+     the two URLs below. They must also be listed in Supabase
+     Authentication → URL Configuration (Site URL + Redirect URLs), or
+     the links in emails will not land on these pages.
    ============================================================================ */
 
 window.OMT_CONFIG = {
+  SUPABASE_URL: "https://qznnwvixjfbvznvxduoy.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_kP_MrEsLEWGnGALO6orsFg_hN9xMXnj",
+
+  /* Where Supabase Auth email links send students back to. */
+  AUTH_VERIFY_REDIRECT: "https://onlinemcqtestapp.vercel.app/verify-email",
+  AUTH_RESET_REDIRECT: "https://onlinemcqtestapp.vercel.app/reset-password",
+
+  /* Legacy REST backend base (superseded by Supabase — kept empty).
+     js/api.js no longer calls /api/* endpoints for auth/catalogue when
+     the Supabase values above are present. */
   API_BASE: "",
 
   /* Google AdSense publisher ID, in the format Google provides after AdSense approval.

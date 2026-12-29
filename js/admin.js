@@ -410,6 +410,9 @@ async function doSignOut() {
   showMsg($('#loginMsg'), 'ok', 'You have been signed out.');
 }
 async function checkAuth() {
+  /* Supabase client loads lazily + probes the DB; wait for that verdict
+     before deciding the backend is pending. */
+  if (window.API && API.ready) { try { await API.ready(); } catch (e) {} }
   if (!window.API || !API.configured) {
     var notice = '';
     try { if (window.API && API.noticeHtml) notice = API.noticeHtml(); } catch (e) {}
