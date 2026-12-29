@@ -90,3 +90,37 @@ html[data-theme=dark] .progress-text{color:#A5B4FC}
  .opt-row label.correct-lbl{display:none}
  .admin-sec .card{padding:18px}
 }
+
+/* Approval status / access / report badges */
+.b-status-draft{background:var(--surface2);color:var(--muted)}
+.b-status-pending{background:#FEF3C7;color:#92400E}
+.b-status-approved{background:#DBEAFE;color:#1E40AF}
+.b-status-published{background:#DCFCE7;color:#166534}
+.b-status-rejected{background:#FEE2E2;color:#991B1B}
+.b-free{background:#DCFCE7;color:#166534}
+.b-premium{background:#FEF3C7;color:#92400E}
+.b-report-open,.b-report-pending,.b-report-new{background:#FEF3C7;color:#92400E}
+.b-report-resolved{background:#DCFCE7;color:#166534}
+.b-report-dismissed{background:var(--surface2);color:var(--muted)}
+html[data-theme=dark] .b-status-pending,html[data-theme=dark] .b-premium,
+html[data-theme=dark] .b-report-open,html[data-theme=dark] .b-report-pending,
+html[data-theme=dark] .b-report-new{background:#713F12;color:#FDE68A}
+html[data-theme=dark] .b-status-approved{background:#1E3A8A;color:#BFDBFE}
+html[data-theme=dark] .b-status-published,html[data-theme=dark] .b-free,
+html[data-theme=dark] .b-report-resolved{background:#14532D;color:#BBF7D0}
+html[data-theme=dark] .b-status-rejected{background:#7F1D1D;color:#FECACA}
+/* Duplicate warnings + role banner */
+.dup-list{margin:10px 0 2px;padding-left:20px;font-weight:600}
+.dup-list li{margin-bottom:6px;overflow-wrap:anywhere}
+#roleBanner .warn-box,#roleBanner .ok-box{margin:0 0 20px}
+/* Accessibility: visible focus + comfortable tap targets */
+.admin-tab{min-height:44px}
+.admin-sec .btn,.admin-table .btn{min-height:40px}
+.admin-table select{min-height:40px}
+.admin-sec :focus-visible,.admin-side :focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+.admin-sec>h2:focus{outline:none}
+button[disabled],select[disabled],input[disabled]{cursor:not-allowed}
+@media(max-width:560px){
+ .admin-table .row-actions .btn{display:inline-flex;align-items:center;margin:2px 2px 2px 0}
+ .toolbar .btn{flex:1 1 auto}
+}

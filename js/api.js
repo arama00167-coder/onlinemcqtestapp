@@ -19,7 +19,25 @@
      GET  /api/me/attempts  /api/me/attempts/:id  /api/me/answer-stats
      GET/POST /api/me/favourites   POST /api/me/favourites/:quizId/toggle
      GET  /api/me/drafts   GET/PUT /api/me/drafts/:quizId
-     PATCH /api/me/profile
+     GET/PATCH /api/me/profile     POST /api/auth/change-password
+     POST /api/me/delete-account-request
+     POST /api/auth/reset-password | /api/auth/verify-email
+          /api/auth/resend-verification
+     GET/POST /api/me/bookmarks    DELETE /api/me/bookmarks/:quizId
+     GET/POST /api/me/favourite-questions
+          DELETE /api/me/favourite-questions/:questionId
+     GET  /api/me/reports/subjects  /api/me/reports/weak-topics
+     POST /api/me/reports/weak-topics/practice  -> {quiz_id}
+     GET  /api/me/notifications
+     POST /api/me/notifications/:id/read | /api/me/notifications/read-all
+     POST /api/me/question-reports   POST /api/feedback
+     Admin extras: GET /api/admin/question-reports
+            PATCH /api/admin/question-reports/:id   GET /api/admin/feedback
+            PATCH /api/admin/questions/:id/status
+            POST /api/admin/questions/check-duplicate
+            GET /api/admin/activity-logs
+            GET /api/admin/backup/status   POST /api/admin/backup
+            PATCH /api/admin/students/:id {role}   POST /api/admin/announcements
      Admin: GET /api/admin/dashboard
             CRUD /api/admin/:entity  (levels|curricula|programs|subjects|
                  chapters|topics|questions|quizzes|site_settings)
@@ -137,7 +155,10 @@
       try { data = JSON.parse(text); } catch (e) { data = null; }
     }
     if (!res.ok) {
-      var msg = (data && (data.error || data.message)) ||
+      var apiErr = data && data.error;
+      var msg = (typeof apiErr === "string" ? apiErr
+          : apiErr && (apiErr.message || apiErr.code)) ||
+        (data && data.message) ||
         (res.status === 401 ? "Please login to continue."
           : res.status === 403 ? "You do not have permission to do this."
           : res.status === 404 ? "Not found. The backend may not be deployed yet."
@@ -211,6 +232,27 @@
 
   function ready() { return init(); }
 
+  /* Newer feature methods reject cleanly (err.pending === true) instead of
+     firing a request at a backend that is not deployed yet, so UI code can
+     show an honest "backend setup pending" message. They wait for the
+     health check first, so calling them on page load is safe. */
+  var PENDING_MESSAGE =
+    "Backend setup pending — this feature will activate as soon as the " +
+    "backend is deployed. Nothing was saved or sent.";
+  function pendingError() {
+    var err = new Error(PENDING_MESSAGE);
+    err.status = 0;
+    err.pending = true;
+    return err;
+  }
+  function withBackend(fn) {
+    return ready().then(function (ok) {
+      if (!ok) throw pendingError();
+      return fn();
+    });
+  }
+  function isPendingError(err) { return !!(err && err.pending); }
+
   /* ---------------- auth ---------------- */
 
   function normalizeUser(data) {
@@ -241,7 +283,32 @@
 
   function forgotPassword(email) {
     var body = (email && typeof email === "object") ? email : { email: email };
-    return post("/api/auth/forgot", body);
+    return withBackend(function () { return post("/api/auth/forgot-password", body); });
+  }
+
+  function resetPassword(token, newPassword) {
+    var body = (token && typeof token === "object")
+      ? token : { token: token, new_password: newPassword };
+    if (body.new_password == null && body.password != null) body.new_password = body.password;
+    return withBackend(function () { return post("/api/auth/reset-password", body); });
+  }
+
+  function verifyEmail(token) {
+    var body = (token && typeof token === "object") ? token : { token: token };
+    return withBackend(function () { return post("/api/auth/verify-email", body); });
+  }
+
+  function resendVerification(email) {
+    var body = (email && typeof email === "object") ? email : { email: email };
+    return withBackend(function () { return post("/api/auth/resend-verification", body); });
+  }
+
+  function changePassword(currentPassword, newPassword) {
+    var body = (currentPassword && typeof currentPassword === "object")
+      ? currentPassword
+      : { current_password: currentPassword, new_password: newPassword };
+    if (body.new_password == null && body.password != null) body.new_password = body.password;
+    return withBackend(function () { return post("/api/auth/change-password", body); });
   }
 
   /* ---------------- catalogue lookups ---------------- */
@@ -357,7 +424,97 @@
   function saveDraft(quizId, data) {
     return put("/api/me/drafts/" + encodeURIComponent(idOf(quizId)), data || {});
   }
-  function updateProfile(patchData) { return patch("/api/me/profile", patchData || {}); }
+  function getProfile() {
+    return withBackend(async function () {
+      return normalizeUser(await get("/api/me/profile"));
+    });
+  }
+  function updateProfile(patchData) {
+    return withBackend(function () { return patch("/api/me/profile", patchData || {}); });
+  }
+  /* A request only — the account is NOT deleted until the admin processes
+     it. UI wording must say "request sent", never "account deleted". */
+  function deleteAccountRequest(reason) {
+    var body = (reason && typeof reason === "object") ? reason : { reason: reason || "" };
+    return withBackend(function () { return post("/api/me/delete-account-request", body); });
+  }
+
+  /* Bookmarks (saved quizzes) — separate from favourite quizzes above. */
+  function listBookmarks() {
+    return withBackend(function () { return getList("/api/me/bookmarks"); });
+  }
+  function bookmarkQuiz(quizId) {
+    return withBackend(function () {
+      return post("/api/me/bookmarks", { quiz_id: idOf(quizId) });
+    });
+  }
+  function unbookmarkQuiz(quizId) {
+    return withBackend(function () {
+      return del("/api/me/bookmarks/" + encodeURIComponent(idOf(quizId)));
+    });
+  }
+
+  /* Favourite questions (saved from result review). */
+  function listFavouriteQuestions() {
+    return withBackend(function () { return getList("/api/me/favourite-questions"); });
+  }
+  function favouriteQuestion(questionId) {
+    return withBackend(function () {
+      return post("/api/me/favourite-questions", { question_id: idOf(questionId) });
+    });
+  }
+  function unfavouriteQuestion(questionId) {
+    return withBackend(function () {
+      return del("/api/me/favourite-questions/" + encodeURIComponent(idOf(questionId)));
+    });
+  }
+
+  /* Reports: subject-wise performance + weak topics.
+     getSubjectReport -> [{subject_name,total,correct,accuracy}, ...]
+       (or {subjects:[...]}); getWeakTopics -> [{topic_name,subject_name,
+       total,correct,accuracy}, ...] (or {topics:[...]}).
+     createWeakTopicPractice -> {quiz_id} (or {quiz:{id}}) to open in /play. */
+  function getSubjectReport() {
+    return withBackend(function () { return get("/api/me/reports/subjects"); });
+  }
+  function getWeakTopics() {
+    return withBackend(function () { return get("/api/me/reports/weak-topics"); });
+  }
+  function createWeakTopicPractice(payload) {
+    return withBackend(function () {
+      return post("/api/me/reports/weak-topics/practice", (payload && typeof payload === "object") ? payload : {});
+    });
+  }
+
+  /* Notifications: [{id,title,body,is_read,created_at,link?}, ...] */
+  function listNotifications(params) {
+    return withBackend(function () {
+      return getList("/api/me/notifications" + qs(params || { limit: 50 }));
+    });
+  }
+  function markNotificationRead(id) {
+    return withBackend(function () {
+      return post("/api/me/notifications/" + encodeURIComponent(idOf(id)) + "/read", {});
+    });
+  }
+  function markAllNotificationsRead() {
+    return withBackend(function () {
+      return post("/api/me/notifications/read-all", {});
+    });
+  }
+
+  /* Report an incorrect question from the result review. */
+  function reportQuestion(questionId, reason, details) {
+    var body = (questionId && typeof questionId === "object")
+      ? questionId
+      : { question_id: idOf(questionId), reason: reason, details: details || "" };
+    return withBackend(function () { return post("/api/me/question-reports", body); });
+  }
+
+  /* Student feedback: {category, subject, message, rating?} */
+  function submitFeedback(payload) {
+    return withBackend(function () { return post("/api/feedback", (payload && typeof payload === "object") ? payload : {}); });
+  }
 
   /* ---------------- settings ---------------- */
 
@@ -424,6 +581,84 @@
     var fd = new FormData();
     fd.append("file", file);
     return request("POST", "/api/admin/upload", fd); /* -> {url} */
+  }
+
+  /* Admin extras (question reports, feedback, moderation, backup, roles,
+     announcements). Same pending-state behaviour as the student methods. */
+  function listReports(params) {
+    return withBackend(function () {
+      return getList("/api/admin/question-reports" + qs(params));
+    });
+  }
+  function resolveReport(id, payload) {
+    var body = (payload && typeof payload === "object") ? payload
+      : (typeof payload === "string" && payload ? { status: payload } : {});
+    if (!body.status) body.status = "resolved";
+    return withBackend(function () {
+      return patch("/api/admin/question-reports/" + encodeURIComponent(idOf(id)), body);
+    });
+  }
+  function listFeedback(params) {
+    return withBackend(function () {
+      return getList("/api/admin/feedback" + qs(params));
+    });
+  }
+  /* status: "published" | "unpublished" | "draft" | "archived" (backend
+     decides the allowed set); is_published is sent too for backends that
+     only track the boolean. */
+  function setQuestionStatus(id, status) {
+    var body = (status && typeof status === "object") ? status : { status: status };
+    if (body.is_published === undefined && body.status) {
+      body.is_published = body.status === "published";
+    }
+    return withBackend(function () {
+      return patch("/api/admin/questions/" + encodeURIComponent(idOf(id)) + "/status", body);
+    });
+  }
+  /* payload: {stem, subject_id?, exclude_id?} -> {duplicate:bool, matches:[...]} */
+  function checkDuplicateQuestion(payload) {
+    return withBackend(function () {
+      return post("/api/admin/questions/check-duplicate", (payload && typeof payload === "object") ? payload : {});
+    });
+  }
+  function listActivityLogs(params) {
+    return withBackend(function () {
+      return getList("/api/admin/activity-logs" + qs(params));
+    });
+  }
+  function getBackupStatus() {
+    return withBackend(function () { return get("/api/admin/backup/status"); });
+  }
+  function triggerBackup(payload) {
+    return withBackend(function () { return post("/api/admin/backup", (payload && typeof payload === "object") ? payload : {}); });
+  }
+  function setUserRole(id, role) {
+    var body = (role && typeof role === "object") ? role : { role: role };
+    return withBackend(function () {
+      return patch("/api/admin/students/" + encodeURIComponent(idOf(id)), body);
+    });
+  }
+  function updateNotificationPreferences(prefs) {
+    return withBackend(function () {
+      return patch("/api/me/profile", { notification_preferences: prefs || {} });
+    });
+  }
+  function listAnnouncements(params) {
+    return withBackend(function () {
+      return getList("/api/admin/announcements" + qs(params));
+    });
+  }
+  function updateBackupSettings(payload) {
+    return withBackend(function () {
+      return patch("/api/admin/backup/settings", (payload && typeof payload === "object") ? payload : {});
+    });
+  }
+  /* payload: {title, message, audience?} — creates student notifications
+     and/or updates the site notice, as the backend supports. */
+  function sendAnnouncement(payload) {
+    return withBackend(function () {
+      return post("/api/admin/announcements", (payload && typeof payload === "object") ? payload : {});
+    });
   }
 
   /* ---------------- site-wide extras ---------------- */
@@ -509,12 +744,18 @@
     esc: esc,
     badgeFor: badgeFor,
     noticeHtml: noticeHtml,
+    pendingMessage: PENDING_MESSAGE,
+    isPendingError: isPendingError,
     /* auth */
     me: me,
     login: login,
     register: register,
     logout: logout,
     forgotPassword: forgotPassword,
+    resetPassword: resetPassword,
+    verifyEmail: verifyEmail,
+    resendVerification: resendVerification,
+    changePassword: changePassword,
     /* catalogue */
     listLevels: listLevels,
     listCurricula: listCurricula,
@@ -547,7 +788,25 @@
     listDrafts: listDrafts,
     getDraft: getDraft,
     saveDraft: saveDraft,
+    getProfile: getProfile,
     updateProfile: updateProfile,
+    deleteAccountRequest: deleteAccountRequest,
+    requestAccountDeletion: deleteAccountRequest,
+    updateNotificationPreferences: updateNotificationPreferences,
+    listBookmarks: listBookmarks,
+    bookmarkQuiz: bookmarkQuiz,
+    unbookmarkQuiz: unbookmarkQuiz,
+    listFavouriteQuestions: listFavouriteQuestions,
+    favouriteQuestion: favouriteQuestion,
+    unfavouriteQuestion: unfavouriteQuestion,
+    getSubjectReport: getSubjectReport,
+    getWeakTopics: getWeakTopics,
+    createWeakTopicPractice: createWeakTopicPractice,
+    listNotifications: listNotifications,
+    markNotificationRead: markNotificationRead,
+    markAllNotificationsRead: markAllNotificationsRead,
+    reportQuestion: reportQuestion,
+    submitFeedback: submitFeedback,
     /* settings */
     getSettings: getSettings,
     adminGetSettings: adminGetSettings,
@@ -566,7 +825,20 @@
     adminImportQuestions: adminImportQuestions,
     adminExportQuestions: adminExportQuestions,
     adminExportResults: adminExportResults,
-    uploadQuestionImage: uploadQuestionImage
+    uploadQuestionImage: uploadQuestionImage,
+    listReports: listReports,
+    resolveReport: resolveReport,
+    listFeedback: listFeedback,
+    setQuestionStatus: setQuestionStatus,
+    checkDuplicateQuestion: checkDuplicateQuestion,
+    listActivityLogs: listActivityLogs,
+    getBackupStatus: getBackupStatus,
+    triggerBackup: triggerBackup,
+    setUserRole: setUserRole,
+    sendAnnouncement: sendAnnouncement,
+    listAnnouncements: listAnnouncements,
+    updateBackupSettings: updateBackupSettings,
+    setBackupSchedule: updateBackupSettings
   };
 
   window.API = API;

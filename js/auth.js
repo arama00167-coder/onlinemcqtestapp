@@ -154,26 +154,8 @@
     if (!form || $("forgotPass")) return;
     var p = document.createElement("p");
     p.style.cssText = "text-align:center;margin-top:4px";
-    p.innerHTML = '<a href="#" id="forgotPass" class="more">Forgot your password?</a>';
+    p.innerHTML = '<a href="/forgot-password" id="forgotPass" class="more">Forgot your password?</a>';
     form.appendChild(p);
-    $("forgotPass").addEventListener("click", async function (ev) {
-      ev.preventDefault();
-      if (!(await API.ready())) return showMsg("loginMsg", SETUP_MSG, false);
-      var email = ($("liEmail").value || "").trim();
-      if (!validEmail(email)) {
-        return showMsg("loginMsg",
-          "Type your email address above first, then click “Forgot your password?” again.", false);
-      }
-      try {
-        var res = await API.forgotPassword(email);
-        showMsg("loginMsg",
-          (res && res.message) ||
-          ("✓ If an account exists for " + email + ", a password reset email has been sent. Please check your inbox (and spam folder)."),
-          true);
-      } catch (err) {
-        showMsg("loginMsg", "Could not send the reset email: " + friendlyError(err), false);
-      }
-    });
   }
 
   function friendlyError(err) {
@@ -283,15 +265,435 @@
     }
   }
 
+  /* ---------- shared helpers (also used by forgot/reset/verify/profile) ---------- */
+
+  function esc(s) {
+    if (API.esc) return API.esc(s == null ? "" : String(s));
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function tokenFromUrl() {
+    try { return new URLSearchParams(location.search).get("token") || ""; }
+    catch (e) { return ""; }
+  }
+  function fieldIn(form, selectors) {
+    for (var i = 0; i < selectors.length; i++) {
+      var el = form.querySelector(selectors[i]);
+      if (el) return el;
+    }
+    return null;
+  }
+  function msgElFor(form, ids) {
+    var el = form.querySelector("[data-omt-msg]");
+    if (el) return el;
+    for (var i = 0; i < (ids || []).length; i++) {
+      el = $(ids[i]);
+      if (el) return el;
+    }
+    el = document.createElement("p");
+    el.className = "msg";
+    el.setAttribute("aria-live", "polite");
+    form.appendChild(el);
+    return el;
+  }
+  function setMsg(el, text, ok) {
+    if (!el) return;
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  async function backendReadyOrMsg(el) {
+    if (await API.ready()) return true;
+    setMsg(el, SETUP_MSG, false);
+    return false;
+  }
+
+  /* ---------- notifications bell (logged-in students only) ---------- */
+  var notifState = { items: [], loaded: false, els: null };
+
+  function notifIsRead(n) { return !!(n && (n.is_read || n.read_at || n.read)); }
+  function notifDate(v) {
+    if (!v) return "";
+    var d = new Date(v);
+    return isNaN(d) ? "" : d.toLocaleDateString(undefined,
+      { day: "numeric", month: "short", year: "numeric" });
+  }
+  function safeLink(v) {
+    var s = String(v || "");
+    return (/^\/(?!\/)/.test(s) || /^https:\/\//i.test(s)) ? s : "";
+  }
+  function paintNotifBadge() {
+    if (!notifState.els) return;
+    var unread = notifState.items.filter(function (n) { return !notifIsRead(n); }).length;
+    var badge = notifState.els.badge;
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.hidden = unread === 0;
+    notifState.els.btn.setAttribute("aria-label",
+      "Notifications" + (unread ? " (" + unread + " unread)" : ""));
+  }
+  function renderNotifications() {
+    var els = notifState.els;
+    if (!els) return;
+    paintNotifBadge();
+    if (!notifState.items.length) {
+      els.list.innerHTML = '<div class="notif-empty"><span aria-hidden="true">🔔</span>' +
+        "<strong>No notifications yet.</strong><br>Quiz results, announcements and " +
+        "reminders from your institute will appear here.</div>";
+      return;
+    }
+    els.list.innerHTML = notifState.items.map(function (n, i) {
+      var read = notifIsRead(n);
+      var link = safeLink(n.link || n.url);
+      var title = esc(n.title || "Notification");
+      var body = n.body || n.message || "";
+      return '<div class="notif-item' + (read ? "" : " unread") + '">' +
+        '<div class="notif-text"><strong>' +
+          (link ? '<a href="' + esc(link) + '">' + title + "</a>" : title) + "</strong>" +
+          (body ? "<p>" + esc(body) + "</p>" : "") +
+          (notifDate(n.created_at) ? '<span class="notif-date">' + esc(notifDate(n.created_at)) + "</span>" : "") +
+        "</div>" +
+        (read ? "" : '<button type="button" class="btn btn-ghost btn-sm notif-read" data-notif-read="' + i +
+          '" aria-label="Mark notification as read: ' + esc(n.title || "Notification") + '">Mark read</button>') +
+        "</div>";
+    }).join("");
+    Array.prototype.forEach.call(els.list.querySelectorAll("[data-notif-read]"), function (b) {
+      b.addEventListener("click", function () {
+        var item = notifState.items[Number(b.dataset.notifRead)];
+        if (!item) return;
+        b.disabled = true;
+        API.markNotificationRead(item.id).then(function () {
+          item.is_read = true;
+          renderNotifications();
+        }, function (err) {
+          b.disabled = false;
+          setMsg(els.msg, "Could not mark as read: " + friendlyError(err), false);
+        });
+      });
+    });
+  }
+  function loadNotifications() {
+    var els = notifState.els;
+    if (!els || !API.listNotifications) return Promise.resolve();
+    els.list.innerHTML = '<div class="notif-empty">Loading notifications…</div>';
+    return API.listNotifications().then(function (items) {
+      notifState.items = Array.isArray(items) ? items : [];
+      notifState.loaded = true;
+      setMsg(els.msg, "", true);
+      renderNotifications();
+    }, function (err) {
+      notifState.items = [];
+      paintNotifBadge();
+      els.list.innerHTML = '<div class="notif-empty"><strong>' +
+        (API.isPendingError && API.isPendingError(err)
+          ? "Notifications are not connected yet."
+          : "Could not load notifications.") + "</strong><br>" +
+        esc(friendlyError(err)) + "</div>";
+    });
+  }
+  function initNotifications() {
+    if (document.getElementById("omtNotifWrap")) return;
+    if (!API.listNotifications) return;
+    var actions = document.querySelector("header .actions") || document.querySelector(".actions");
+    if (!actions) return;
+    var wrap = document.createElement("span");
+    wrap.className = "notif-wrap";
+    wrap.id = "omtNotifWrap";
+    wrap.innerHTML =
+      '<button type="button" class="icon-btn notif-btn" id="omtNotifBtn" aria-haspopup="true" ' +
+        'aria-expanded="false" aria-controls="omtNotifPanel" aria-label="Notifications">' +
+        '<span aria-hidden="true">🔔</span><span class="notif-badge" id="omtNotifBadge" hidden>0</span></button>' +
+      '<div class="notif-panel" id="omtNotifPanel" role="region" aria-label="Notifications" hidden>' +
+        '<div class="notif-head"><strong>Notifications</strong>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="omtNotifAll">Mark all read</button></div>' +
+        '<p class="msg" id="omtNotifMsg" aria-live="polite"></p>' +
+        '<div class="notif-list" id="omtNotifList"></div>' +
+      "</div>";
+    var burger = actions.querySelector(".burger");
+    if (burger) actions.insertBefore(wrap, burger); else actions.appendChild(wrap);
+    var els = {
+      wrap: wrap,
+      btn: wrap.querySelector("#omtNotifBtn"),
+      badge: wrap.querySelector("#omtNotifBadge"),
+      panel: wrap.querySelector("#omtNotifPanel"),
+      list: wrap.querySelector("#omtNotifList"),
+      msg: wrap.querySelector("#omtNotifMsg"),
+      all: wrap.querySelector("#omtNotifAll")
+    };
+    notifState.els = els;
+    function closePanel() {
+      els.panel.hidden = true;
+      els.btn.setAttribute("aria-expanded", "false");
+    }
+    els.btn.addEventListener("click", function () {
+      var open = els.panel.hidden;
+      els.panel.hidden = !open;
+      els.btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) loadNotifications();
+    });
+    document.addEventListener("click", function (ev) {
+      if (!els.panel.hidden && !wrap.contains(ev.target)) closePanel();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && !els.panel.hidden) { closePanel(); els.btn.focus(); }
+    });
+    els.all.addEventListener("click", function () {
+      if (!notifState.items.some(function (n) { return !notifIsRead(n); })) {
+        setMsg(els.msg, "All notifications are already read.", true);
+        return;
+      }
+      els.all.disabled = true;
+      API.markAllNotificationsRead().then(function () {
+        els.all.disabled = false;
+        notifState.items.forEach(function (n) { n.is_read = true; });
+        setMsg(els.msg, "✓ All notifications marked as read.", true);
+        renderNotifications();
+      }, function (err) {
+        els.all.disabled = false;
+        setMsg(els.msg, "Could not mark all as read: " + friendlyError(err), false);
+      });
+    });
+    loadNotifications();
+  }
+
+  /* ---------- forgot / reset / verify / profile page forms ----------
+     Builder pages can use data-omt-form="forgot|reset|verify|resend|
+     profile|change-password|delete-account" on the form, or the common
+     ids below. Fields are found by name first, then common ids. A message
+     element with data-omt-msg (or the ids below) receives the result. */
+
+  async function handleForgot(form) {
+    var msg = msgElFor(form, ["forgotMsg", "fpMsg"]);
+    var emailEl = fieldIn(form, ['[name="email"]', "#fpEmail", "#forgotEmail", 'input[type="email"]']);
+    var email = emailEl ? emailEl.value.trim() : "";
+    if (!validEmail(email)) return setMsg(msg, "Please enter a valid email address.", false);
+    if (!(await backendReadyOrMsg(msg))) return;
+    setBusy(form, true, "Sending…");
+    try {
+      var res = await API.forgotPassword(email);
+      setMsg(msg, (res && res.message) ||
+        "✓ If an account exists for " + email + ", password reset instructions " +
+        "will be sent to that email. Please check your inbox (and spam folder).", true);
+      form.reset();
+    } catch (err) {
+      setMsg(msg, "Could not send the reset email: " + friendlyError(err), false);
+    }
+    setBusy(form, false);
+  }
+
+  async function handleReset(form) {
+    var msg = msgElFor(form, ["resetMsg", "rpMsg"]);
+    var tokenEl = fieldIn(form, ['[name="token"]', "#rpToken"]);
+    var token = (tokenEl && tokenEl.value.trim()) || tokenFromUrl();
+    var passEl = fieldIn(form, ['[name="new_password"]', '[name="password"]', "#rpPass", "#resetPass", 'input[type="password"]']);
+    var confirmEl = fieldIn(form, ['[name="confirm_password"]', "#rpPass2", "#resetPass2"]);
+    var pass = passEl ? passEl.value : "";
+    if (!token) return setMsg(msg,
+      "This reset link is missing its token. Please open the link from your email again, or request a new one.", false);
+    if (pass.length < 8) return setMsg(msg, "New password must be at least 8 characters.", false);
+    if (confirmEl && confirmEl.value !== pass) return setMsg(msg, "The two passwords do not match.", false);
+    if (!(await backendReadyOrMsg(msg))) return;
+    setBusy(form, true, "Resetting…");
+    try {
+      var res = await API.resetPassword(token, pass);
+      setMsg(msg, (res && res.message) ||
+        "✓ Your password has been reset. Please login with your new password.", true);
+      form.reset();
+    } catch (err) {
+      setMsg(msg, "Could not reset your password: " + friendlyError(err) +
+        " The link may have expired — request a new one from Forgot Password.", false);
+    }
+    setBusy(form, false);
+  }
+
+  async function handleResend(form) {
+    var msg = msgElFor(form, ["verifyMsg", "resendMsg"]);
+    var emailEl = fieldIn(form, ['[name="email"]', "#veEmail", 'input[type="email"]']);
+    var email = emailEl ? emailEl.value.trim() : "";
+    if (!validEmail(email)) return setMsg(msg, "Please enter a valid email address.", false);
+    if (!(await backendReadyOrMsg(msg))) return;
+    setBusy(form, true, "Sending…");
+    try {
+      var res = await API.resendVerification(email);
+      setMsg(msg, (res && res.message) ||
+        "✓ If an unverified account exists for " + email + ", a new verification " +
+        "email will be sent. Please check your inbox (and spam folder).", true);
+    } catch (err) {
+      setMsg(msg, "Could not resend the verification email: " + friendlyError(err), false);
+    }
+    setBusy(form, false);
+  }
+
+  /* Verify-email page: runs automatically when a status element exists. */
+  function initVerifyEmail() {
+    var status = document.querySelector("[data-omt-verify-status]") || $("verifyEmailStatus");
+    if (!status) return;
+    var token = tokenFromUrl();
+    if (!token) {
+      status.textContent = "This verification link is missing its token. " +
+        "Please open the link from your email, or resend the verification email below.";
+      status.className = "msg err";
+      return;
+    }
+    status.textContent = "Verifying your email…";
+    status.className = "msg";
+    API.ready().then(function (configured) {
+      if (!configured) {
+        status.textContent = SETUP_MSG;
+        status.className = "msg err";
+        return null;
+      }
+      return API.verifyEmail(token);
+    }).then(function (res) {
+      if (!res) return;
+      status.textContent = (res && res.message) ||
+        "✓ Your email is verified. You can now login to your account.";
+      status.className = "msg ok";
+    }).catch(function (err) {
+      status.textContent = "Could not verify your email: " + friendlyError(err) +
+        " The link may have expired — resend the verification email below.";
+      status.className = "msg err";
+    });
+  }
+
+  function fillProfile(user) {
+    if (!user) return;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-omt-profile]"), function (el) {
+      var key = el.getAttribute("data-omt-profile");
+      if (user[key] != null) el.textContent = String(user[key]);
+    });
+    var form = document.querySelector('[data-omt-form="profile"], #profileForm');
+    if (!form) return;
+    var nameEl = fieldIn(form, ['[name="full_name"]', "#pfName"]);
+    var emailEl = fieldIn(form, ['[name="email"]', "#pfEmail"]);
+    if (nameEl && user.full_name) nameEl.value = user.full_name;
+    if (emailEl && user.email) emailEl.value = user.email;
+    [["level_id", '[name="level_id"]', "#pfLevel"],
+     ["curriculum_id", '[name="curriculum_id"]', "#pfCurriculum"],
+     ["program_id", '[name="program_id"]', "#pfProgram"]].forEach(function (row) {
+      var el = fieldIn(form, [row[1], row[2]]);
+      if (el && user[row[0]] != null) el.value = String(user[row[0]]);
+    });
+  }
+
+  async function handleProfile(form) {
+    var msg = msgElFor(form, ["profileMsg", "pfMsg"]);
+    if (!(await backendReadyOrMsg(msg))) return;
+    var payload = {};
+    var nameEl = fieldIn(form, ['[name="full_name"]', "#pfName"]);
+    if (nameEl) {
+      if (nameEl.value.trim().length < 2) return setMsg(msg, "Please enter your full name.", false);
+      payload.full_name = nameEl.value.trim();
+    }
+    [["level_id", '[name="level_id"]', "#pfLevel"],
+     ["curriculum_id", '[name="curriculum_id"]', "#pfCurriculum"],
+     ["program_id", '[name="program_id"]', "#pfProgram"]].forEach(function (row) {
+      var el = fieldIn(form, [row[1], row[2]]);
+      if (el) payload[row[0]] = el.value || null;
+    });
+    setBusy(form, true, "Saving…");
+    try {
+      var res = await API.updateProfile(payload);
+      fillProfile(userOf(res));
+      setMsg(msg, "✓ Profile saved.", true);
+    } catch (err) {
+      setMsg(msg, "Could not save your profile: " + friendlyError(err), false);
+    }
+    setBusy(form, false);
+  }
+
+  async function handleChangePassword(form) {
+    var msg = msgElFor(form, ["changePassMsg", "cpMsg"]);
+    var curEl = fieldIn(form, ['[name="current_password"]', "#cpCurrent"]);
+    var newEl = fieldIn(form, ['[name="new_password"]', "#cpNew"]);
+    var confirmEl = fieldIn(form, ['[name="confirm_password"]', "#cpConfirm"]);
+    var current = curEl ? curEl.value : "";
+    var next = newEl ? newEl.value : "";
+    if (!current) return setMsg(msg, "Please enter your current password.", false);
+    if (next.length < 8) return setMsg(msg, "New password must be at least 8 characters.", false);
+    if (confirmEl && confirmEl.value !== next) return setMsg(msg, "The two new passwords do not match.", false);
+    if (!(await backendReadyOrMsg(msg))) return;
+    setBusy(form, true, "Changing…");
+    try {
+      var res = await API.changePassword(current, next);
+      setMsg(msg, (res && res.message) || "✓ Your password has been changed.", true);
+      form.reset();
+    } catch (err) {
+      setMsg(msg, "Could not change your password: " + friendlyError(err), false);
+    }
+    setBusy(form, false);
+  }
+
+  async function handleDeleteAccount(form) {
+    var msg = msgElFor(form, ["deleteMsg", "daMsg"]);
+    if (!(await backendReadyOrMsg(msg))) return;
+    if (!window.confirm("Send a request to delete your account? " +
+        "Your account stays active until the admin processes the request.")) return;
+    var reasonEl = fieldIn(form, ['[name="reason"]', "#daReason", "textarea"]);
+    setBusy(form, true, "Sending request…");
+    try {
+      var res = await API.deleteAccountRequest(reasonEl ? reasonEl.value.trim() : "");
+      setMsg(msg, (res && res.message) ||
+        "✓ Your account deletion request has been sent. The admin will process " +
+        "it — your account is not deleted yet.", true);
+      form.reset();
+    } catch (err) {
+      setMsg(msg, "Could not send the deletion request: " + friendlyError(err), false);
+    }
+    setBusy(form, false);
+  }
+
+  var FORM_HANDLERS = {
+    "forgot": handleForgot,
+    "reset": handleReset,
+    "resend": handleResend,
+    "verify": handleResend,
+    "profile": handleProfile,
+    "change-password": handleChangePassword,
+    "delete-account": handleDeleteAccount
+  };
+  var FORM_IDS = {
+    forgotPasswordForm: "forgot", forgotForm: "forgot",
+    resetPasswordForm: "reset", resetForm: "reset",
+    resendVerificationForm: "resend", verifyEmailForm: "resend",
+    profileForm: "profile", changePasswordForm: "change-password",
+    deleteAccountForm: "delete-account"
+  };
+  function handlerForForm(form) {
+    if (!form || form.tagName !== "FORM") return null;
+    var kind = form.getAttribute("data-omt-form") || FORM_IDS[form.id];
+    return kind ? FORM_HANDLERS[kind] : null;
+  }
+
+  /* Public helpers for builder pages that wire their own markup. */
+  window.OMTAuth = {
+    validEmail: validEmail,
+    showMsg: showMsg,
+    friendlyError: friendlyError,
+    setBusy: setBusy,
+    setupMessage: SETUP_MSG,
+    tokenFromUrl: tokenFromUrl,
+    initNotifications: initNotifications,
+    refreshNotifications: loadNotifications
+  };
+
   /* Capture phase on document: runs before the Stage 1 preview handlers
      attached to the forms themselves, and stops them from running. */
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
-    if (!form || (form.id !== "loginForm" && form.id !== "registerForm")) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (form.id === "registerForm") handleRegister(form);
-    else handleLogin(form);
+    if (!form) return;
+    if (form.id === "loginForm" || form.id === "registerForm") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (form.id === "registerForm") handleRegister(form);
+      else handleLogin(form);
+      return;
+    }
+    var handler = handlerForForm(form);
+    if (handler) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      handler(form);
+    }
   }, true);
 
   function init() {
@@ -300,11 +702,33 @@
     fixPreviewNote($("registerForm"), false);
     setupRegisterExtras();
     setupForgotPassword();
+    initVerifyEmail();
+    /* Honest pending notes on the new auth/profile forms too. */
+    Array.prototype.forEach.call(
+      document.querySelectorAll("[data-omt-form], #forgotPasswordForm, #resetPasswordForm, " +
+        "#verifyEmailForm, #profileForm, #changePasswordForm, #deleteAccountForm"),
+      function (form) { fixPreviewNote(form, false); });
     API.ready().then(function (configured) {
-      if (configured) {
-        fixPreviewNote($("loginForm"), true);
-        fixPreviewNote($("registerForm"), true);
+      if (!configured) return null;
+      fixPreviewNote($("loginForm"), true);
+      fixPreviewNote($("registerForm"), true);
+      Array.prototype.forEach.call(
+        document.querySelectorAll("[data-omt-form], #forgotPasswordForm, #resetPasswordForm, " +
+          "#verifyEmailForm, #profileForm, #changePasswordForm, #deleteAccountForm"),
+        function (form) { fixPreviewNote(form, true); });
+      return API.me ? API.me() : null;
+    }).then(function (user) {
+      if (!user) {
+        /* logged out: no bell, no fake notifications; profile needs login */
+        var pf = document.querySelector('[data-omt-form="profile"], #profileForm');
+        if (pf && API.configured) {
+          setMsg(msgElFor(pf, ["profileMsg", "pfMsg"]),
+            "Please login to view and edit your profile.", false);
+        }
+        return;
       }
+      initNotifications();
+      fillProfile(user);
     }).catch(function () {});
   }
 

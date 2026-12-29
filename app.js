@@ -113,7 +113,7 @@ if(reg)reg.addEventListener('submit',function(ev){ev.preventDefault();
   if(name.length<2)return showMsg('regMsg','Please enter your full name.',false);
   if(!validEmail(email))return showMsg('regMsg','Please enter a valid email address.',false);
   if(!level)return showMsg('regMsg','Please select your education level.',false);
-  if(pass.length<6)return showMsg('regMsg','Password must be at least 6 characters.',false);
+  if(pass.length<8)return showMsg('regMsg','Password must be at least 8 characters.',false);
   showMsg('regMsg','Student accounts are not connected yet — backend setup is pending. No account was created.',false);});
 /* login fallback (js/auth.js normally intercepts first) */
 var login=$('#loginForm');

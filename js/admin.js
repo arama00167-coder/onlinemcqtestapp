@@ -68,6 +68,192 @@ function asArray(v) {
   if (v && Array.isArray(v.items)) return v.items;
   return [];
 }
+
+/* ---------- safe URL (image previews): http(s), relative, data:image only ---------- */
+function safeUrl(u) {
+  u = String(u == null ? '' : u).trim();
+  if (!u) return '';
+  if (/^(https?:\/\/|\/|\.\/|\.\.\/|data:image\/)/i.test(u)) return u;
+  return '';
+}
+/* ---------- roles & permissions ----------
+   Roles: super_admin (everything), editor (content + approval + inbox +
+   announcements, no role management / backup settings / site settings),
+   viewer (read-only), student (no panel access).
+   Legacy role 'admin' (pre-role databases) is shown explicitly and treated
+   as super_admin until the backend assigns a new role — never silently.
+   Unknown/missing role: pending state, read-only, nothing granted.
+   Client gating is UX only; the backend must enforce the same rules. */
+var PANEL_ROLES = ['super_admin', 'editor', 'viewer', 'admin'];
+function currentRole() {
+  var r = state.profile && state.profile.role;
+  return (typeof r === 'string' && r) ? r : '';
+}
+function effectiveRole() {
+  var r = currentRole();
+  if (r === 'admin') return 'super_admin'; /* legacy alias, labelled in UI */
+  if (r === 'super_admin' || r === 'editor' || r === 'viewer') return r;
+  return ''; /* unknown / unconfigured */
+}
+function roleLabel(r) {
+  return { super_admin: 'Super admin', editor: 'Editor', viewer: 'Viewer (read-only)',
+           student: 'Student', admin: 'Admin (legacy)' }[r] || (r || 'Not set yet');
+}
+function can(action) {
+  var r = effectiveRole();
+  if (action === 'read') return true; /* panel entry already gated; pending = read-only */
+  if (!r) return false;
+  if (r === 'super_admin') return true;
+  if (r === 'editor') return ['content', 'approve', 'inbox', 'announce', 'export'].indexOf(action) >= 0;
+  return false; /* viewer */
+}
+function permNote(action) {
+  if (!effectiveRole()) return 'Your admin role is not configured yet (pending), so this is read-only. Ask a super admin to set your role.';
+  if (effectiveRole() === 'viewer') return 'Your viewer role is read-only, so changes are disabled. Ask an editor or super admin to make this change.';
+  return 'Your ' + roleLabel(currentRole()) + ' role cannot do this. A super admin is needed.';
+}
+function roleBannerHtml() {
+  var r = currentRole(), eff = effectiveRole();
+  if (!eff) return '<div class="warn-box" role="note">⏳ <strong>Role pending.</strong> Your account role is ' +
+    (r ? '“' + esc(r) + '”, which is not a recognised admin role' : 'not set yet') +
+    ', so the panel is <strong>read-only</strong> and no admin powers are granted. Ask a super admin to set your role (viewer, editor or super_admin) in Users &amp; Roles.</div>';
+  if (r === 'admin') return '<div class="warn-box" role="note">ℹ️ Your account still has the old <strong>admin</strong> role, treated as <strong>super_admin</strong> until the backend assigns a new role. See Roles &amp; Permissions.</div>';
+  if (eff === 'viewer') return '<div class="warn-box" role="note">👀 You are signed in as a <strong>viewer (read-only)</strong>. You can look at everything, but create / edit / delete / approve / announce / backup / role actions are disabled.</div>';
+  if (eff === 'editor') return '<div class="ok-box" role="note">✏️ You are signed in as an <strong>editor</strong>: content, question approval, reports/feedback and announcements. Role management, backup settings and site settings need a super admin.</div>';
+  return '<div class="ok-box" role="note">👑 You are signed in as a <strong>super admin</strong> — full access, including roles and backups.</div>';
+}
+/* Disable mutation controls the current role may not use. Runs after every
+   render (MutationObserver below) so re-rendered lists stay gated. */
+var MUTATION_SELECTORS = [
+  ['content', '[data-edit],[data-del],[data-cedit],[data-cdel],[data-tedit],[data-tdel],' +
+    '[data-qedit],[data-qdel],[data-zedit],[data-zdel],[data-zpub],' +
+    '#levelSave,#subjectSave,#chapterSave,#topicSave,#qSave,#quizSave,#csvImport,#qImageFile,#qDupCheck,[data-pick]'],
+  ['approve', '[data-qstatus]'],
+  ['inbox', '[data-report-resolve],[data-report-dismiss]'],
+  ['announce', '#annSend'],
+  ['export', '#exportQuestions,#exportResults,#resExport,#backupExport'],
+  ['backup', '#backupTrigger,#backupSchedule,#backupScheduleSave'],
+  ['roles', '[data-role],[data-active]'],
+  ['settings', '#settingsSave,#setSiteName,#setSiteNotice']
+];
+function gateMutations(root) {
+  root = root || document;
+  MUTATION_SELECTORS.forEach(function (pair) {
+    var allowed = can(pair[0]);
+    $$(pair[1], root).forEach(function (el) {
+      if (el.dataset.selfLocked || el.dataset.oldText) return; /* own-role lock / busy button */
+      var shouldDisable = !allowed;
+      if (el.disabled !== shouldDisable) el.disabled = shouldDisable;
+      if (shouldDisable) { el.setAttribute('aria-disabled', 'true'); el.title = permNote(pair[0]); }
+      else if (el.getAttribute('aria-disabled') === 'true' && el.dataset.gated) {
+        el.removeAttribute('aria-disabled'); el.removeAttribute('title');
+      }
+      if (shouldDisable) el.dataset.gated = '1';
+    });
+  });
+}
+var MUTATION_FORMS = { levelForm: 'content', subjectForm: 'content', chapterForm: 'content',
+  topicForm: 'content', qForm: 'content', quizForm: 'content', settingsForm: 'settings',
+  annForm: 'announce' };
+function guardMutationSubmit(ev) {
+  var action = ev.target && MUTATION_FORMS[ev.target.id];
+  if (action && !can(action)) { ev.preventDefault(); globalMsg('err', permNote(action)); }
+}
+/* ---------- defensive API access (methods added by backend agent) ---------- */
+function apiHas(name) { return !!(window.API && typeof API[name] === 'function'); }
+function pendingHtml(feature) {
+  return '<div class="warn-box" role="note">⏳ <strong>' + esc(feature) + ' — backend pending.</strong> ' +
+    'This part of the panel is ready, but the backend method for it is not connected yet, so nothing is shown or saved here. ' +
+    'It will activate when the backend is deployed. No demo data is used.</div>';
+}
+function pendingMsg(feature) {
+  return feature + ' is not available yet — the backend method is still pending, so nothing was saved. It will work once the backend is connected.';
+}
+/* ---------- question approval status ---------- */
+var Q_STATUSES = ['draft', 'pending', 'approved', 'published', 'rejected'];
+function questionStatus(r) {
+  if (r && Q_STATUSES.indexOf(r.status) >= 0) return r.status;
+  return (r && r.is_published) ? 'published' : 'draft'; /* legacy rows */
+}
+function statusBadge(r) {
+  var st = questionStatus(r);
+  var label = st.charAt(0).toUpperCase() + st.slice(1);
+  return '<span class="badge b-status-' + st + '">' + label + '</span>';
+}
+function statusOptions(selected) {
+  return Q_STATUSES.map(function (st) {
+    return '<option value="' + st + '"' + (st === selected ? ' selected' : '') + '>' +
+      st.charAt(0).toUpperCase() + st.slice(1) + '</option>';
+  }).join('');
+}
+/* ---------- duplicate MCQ detection ----------
+   Normalise: lowercase, strip punctuation, collapse spaces. Similarity =
+   token-set Jaccard, lifted by containment for near-identical short stems.
+   Exact normalised match = 100%. Warn at >= 75%. */
+function normalizeStem(t) {
+  return String(t == null ? '' : t).toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+function stemTokens(t) {
+  var n = normalizeStem(t), set = {};
+  if (n) n.split(' ').forEach(function (w) { set[w] = true; });
+  return set;
+}
+function stemSimilarity(a, b) {
+  var na = normalizeStem(a), nb = normalizeStem(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  var ta = stemTokens(a), tb = stemTokens(b), inter = 0, ka = Object.keys(ta), kb = Object.keys(tb);
+  ka.forEach(function (w) { if (tb[w]) inter++; });
+  var union = ka.length + kb.length - inter;
+  var jaccard = union ? inter / union : 0;
+  var containment = Math.min(ka.length, kb.length) ? inter / Math.min(ka.length, kb.length) : 0;
+  return Math.max(jaccard, containment >= 0.85 && Math.min(ka.length, kb.length) >= 4 ? containment * 0.95 : 0);
+}
+var DUP_THRESHOLD = 0.75;
+function findDuplicates(stem, pool, excludeId) {
+  var out = [];
+  (pool || []).forEach(function (r) {
+    if (!r || !r.stem) return;
+    if (excludeId != null && r.id != null && String(r.id) === String(excludeId)) return;
+    var score = stemSimilarity(stem, r.stem);
+    if (score >= DUP_THRESHOLD) out.push({ id: r.id, stem: r.stem, line: r._line, score: score, source: r._source || 'question bank (loaded)' });
+  });
+  return out.sort(function (x, y) { return y.score - x.score; }).slice(0, 8);
+}
+function dupListHtml(dups) {
+  return '<div class="warn-box" role="alert">⚠️ <strong>Possible duplicate question(s) found.</strong> ' +
+    'Check these before saving — saving anyway is allowed if this is a different question.' +
+    '<ul class="dup-list">' + dups.map(function (d) {
+      return '<li><strong>' + Math.round(d.score * 100) + '% similar</strong>' +
+        (d.line ? ' (CSV row ' + esc(d.line) + ')' : '') + ' — ' + esc(d.stem) +
+        ' <span class="muted">[' + esc(d.source) + ']</span></li>';
+    }).join('') + '</ul></div>';
+}
+/* Server-side duplicate check when the backend provides it; returns [] when
+   unavailable (client check still ran). Never blocks saving on its own. */
+async function serverDuplicates(stem, excludeId, subjectId) {
+  if (!apiHas('checkDuplicateQuestion')) return [];
+  var res = await API.checkDuplicateQuestion({ stem: stem, question: stem, exclude_id: excludeId || null, subject_id: subjectId || null });
+  var rows = asArray(res && (res.duplicates || res.matches || res.results || res));
+  if (!rows.length && res && res.is_duplicate) rows = [res.question || { stem: stem }];
+  return rows.map(function (r) {
+    var st = (r && (r.stem || r.question_text || r.question)) || '';
+    return { id: r && r.id, stem: st, score: (r && typeof r.score === 'number') ? r.score
+      : (r && typeof r.similarity === 'number') ? r.similarity : Math.max(stemSimilarity(stem, st), 0.9),
+      source: 'server check' };
+  }).filter(function (d) { return d.stem && (excludeId == null || String(d.id) !== String(excludeId)); });
+}
+function mergeDups(a, b) {
+  var seen = {}, out = [];
+  a.concat(b).forEach(function (d) {
+    var k = normalizeStem(d.stem);
+    if (seen[k]) { if (d.score > seen[k].score) seen[k].score = d.score; return; }
+    seen[k] = d; out.push(d);
+  });
+  return out.sort(function (x, y) { return y.score - x.score; }).slice(0, 8);
+}
+
 var DIFFICULTIES = ['Beginner', 'Easy', 'Medium', 'Advanced', 'Expert'];
 var Q_TYPES = [
   ['mcq', 'Multiple Choice (MCQ)'], ['true_false', 'True / False'],
@@ -235,15 +421,16 @@ async function checkAuth() {
   }
   var user = null;
   try { user = await API.me(); } catch (e) { user = null; }
-  if (user && user.role === 'admin') { await enterPanel(user); return; }
-  if (user) { showDenied(user); return; }
+  if (user && PANEL_ROLES.indexOf(user.role) >= 0) { await enterPanel(user); return; }
+  if (user && user.role === 'student') { showDenied(user); return; }
+  if (user) { await enterPanel(user); return; } /* unknown/missing role: pending, read-only */
   showView('login');
 }
 function showDenied(user) {
   showView('denied');
   if (user) {
     $('#deniedText').textContent = 'You are signed in as ' + (user.email || 'this account') +
-      ' with the "' + (user.role || 'student') + '" role. Only administrator accounts can open the admin panel.';
+      ' with the "' + (user.role || 'student') + '" role. Only staff accounts (viewer, editor or super admin) can open the admin panel.';
   } else {
     $('#deniedText').textContent = 'You are signed in, but no administrator profile was found for this account, so the admin panel cannot be shown.';
   }
@@ -251,7 +438,8 @@ function showDenied(user) {
 async function enterPanel(user) {
   state.profile = user;
   showView('panel');
-  $('#adminWho').textContent = '👤 ' + (user.full_name || user.email || 'Admin');
+  $('#adminWho').textContent = '👤 ' + (user.full_name || user.email || 'Admin') + ' · ' + roleLabel(currentRole());
+  var rb = $('#roleBanner'); if (rb) rb.innerHTML = roleBannerHtml();
   clearMsg($('#globalMsg'));
   try { await loadLookups(); }
   catch (e) { globalMsg('err', 'Could not load levels/subjects: ' + errText(e)); }
@@ -268,7 +456,8 @@ function initAuth() {
     try {
       var res = await API.login(email, password);
       var user = (res && res.user) || await API.me();
-      if (user && user.role === 'admin') { await enterPanel(user); }
+      if (user && user.role === 'student') { showDenied(user); }
+      else if (user) { await enterPanel(user); } /* staff, or pending-role read-only */
       else { showDenied(user); }
     } catch (e) {
       showMsg($('#loginMsg'), 'err', 'Sign-in failed: ' + errText(e));
@@ -280,7 +469,7 @@ function initAuth() {
 
 /* ---------- tabs ---------- */
 var SECTION_LOADERS = {};
-function switchSection(name) {
+function switchSection(name, focusHeading) {
   $$('.admin-tab').forEach(function (t) {
     var on = t.dataset.section === name;
     t.classList.toggle('on', on);
@@ -289,11 +478,15 @@ function switchSection(name) {
   $$('.admin-sec').forEach(function (s) { s.classList.toggle('hidden', s.id !== 'sec-' + name); });
   clearMsg($('#globalMsg'));
   var loader = SECTION_LOADERS[name];
-  if (loader) Promise.resolve(loader()).catch(function (e) { globalMsg('err', 'Could not load this section: ' + errText(e)); });
+  var done = loader ? Promise.resolve(loader()) : Promise.resolve();
+  done.then(function () {
+    gateMutations(document);
+    if (focusHeading) { var h = $('#sec-' + name + ' > h2'); if (h) h.focus(); }
+  }).catch(function (e) { globalMsg('err', 'Could not load this section: ' + errText(e)); gateMutations(document); });
 }
 function initTabs() {
   $$('.admin-tab').forEach(function (t) {
-    t.addEventListener('click', function () { switchSection(t.dataset.section); });
+    t.addEventListener('click', function () { switchSection(t.dataset.section, true); });
   });
 }
 
@@ -321,7 +514,7 @@ SECTION_LOADERS.dashboard = async function () {
   if (!attempts.length) {
     h += emptyHtml('🏆', 'No attempts yet', 'When students take quizzes, their latest results will appear here.');
   } else {
-    h += '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Student</th><th>Quiz</th><th>Score</th><th>Result</th><th>Date</th></tr></thead><tbody>' +
+    h += '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Student</th><th scope="col">Quiz</th><th scope="col">Score</th><th scope="col">Result</th><th scope="col">Date</th></tr></thead><tbody>' +
       attempts.map(function (a) {
         return '<tr><td>' + esc(a.student_name || 'Student') + '</td><td>' + esc(a.quiz_title || 'Quiz') +
           '</td><td>' + esc(Math.round(Number(a.percentage) || 0)) + '%</td><td>' +
@@ -371,7 +564,7 @@ SECTION_LOADERS.levels = async function () {
     await loadLookups();
     var rows = state.lookups.levels, list = $('#levelList');
     if (!rows.length) { list.innerHTML = emptyHtml('🎓', 'No levels yet', 'Add your first level above — for example Beginner, School, College, University or Competitive Exams.'); return; }
-    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Name</th><th>Slug</th><th>Sort</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Name</th><th scope="col">Slug</th><th scope="col">Sort</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.name) + '</strong>' + (r.description ? '<div class="muted small">' + esc(r.description) + '</div>' : '') +
           '</td><td><code class="inline">' + esc(r.slug) + '</code></td><td>' + esc(r.sort_order) + '</td><td>' +
@@ -458,7 +651,7 @@ SECTION_LOADERS.subjects = async function () {
     if (!state.lookups.subjects.length) { list.innerHTML = emptyHtml('📚', 'No subjects yet', 'Add your first subject above. You need at least one level first (Levels tab).'); return; }
     if (!rows.length) { list.innerHTML = emptyHtml('🔍', 'No subjects match', 'Try a different search or level filter.'); return; }
     list.innerHTML = '<p class="result-count">' + rows.length + ' subject(s)</p><div class="table-wrap"><table class="admin-table">' +
-      '<thead><tr><th>Subject</th><th>Level</th><th>Slug</th><th>Sort</th><th>Actions</th></tr></thead><tbody>' +
+      '<thead><tr><th scope="col">Subject</th><th scope="col">Level</th><th scope="col">Slug</th><th scope="col">Sort</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.icon || '') + ' ' + esc(r.name) + '</strong>' +
           (r.description ? '<div class="muted small">' + esc(r.description) + '</div>' : '') + '</td><td>' +
@@ -541,7 +734,7 @@ SECTION_LOADERS.chapters = async function () {
     if (!sid) { list.innerHTML = emptyHtml('🗂️', 'Pick a subject', 'Choose a subject above to see and add its chapters.'); renderTopics(); return; }
     var rows = chaptersOfSubject();
     if (!rows.length) { list.innerHTML = emptyHtml('🗂️', 'No chapters yet', 'Add the first chapter for this subject above.'); renderTopics(); return; }
-    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Chapter</th><th>Slug</th><th>Sort</th><th>Actions</th></tr></thead><tbody>' +
+    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Chapter</th><th scope="col">Slug</th><th scope="col">Sort</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.name) + '</strong></td><td><code class="inline">' + esc(r.slug) + '</code></td><td>' + esc(r.sort_order) +
           '</td><td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" data-cedit="' + esc(r.id) + '">Edit</button>' +
@@ -570,7 +763,7 @@ SECTION_LOADERS.chapters = async function () {
     if (!cid) { list.innerHTML = emptyHtml('📌', 'Pick a chapter', 'Choose a chapter above to see and add its topics.'); return; }
     var rows = state.lookups.topics.filter(function (t) { return String(t.chapter_id) === String(cid); });
     if (!rows.length) { list.innerHTML = emptyHtml('📌', 'No topics yet', 'Add the first topic for this chapter above.'); return; }
-    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Topic</th><th>Slug</th><th>Sort</th><th>Actions</th></tr></thead><tbody>' +
+    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Topic</th><th scope="col">Slug</th><th scope="col">Sort</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.name) + '</strong></td><td><code class="inline">' + esc(r.slug) + '</code></td><td>' + esc(r.sort_order) +
           '</td><td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" data-tedit="' + esc(r.id) + '">Edit</button>' +
@@ -676,8 +869,13 @@ SECTION_LOADERS.questions = async function () {
     '<input id="qImageUrl" type="url" placeholder="https://…" aria-label="Image URL"></div>' +
     '</div><div id="qImagePreview"></div>' +
     '<h3>Organise this question</h3>' + organizeFieldsHtml('q') +
-    '<label class="check-row"><input id="qPublished" type="checkbox"> Published (students can see it in quizzes)</label>' +
+    '<div class="field"><label for="qStatus">Approval status</label><select id="qStatus" aria-label="Question approval status">' +
+    statusOptions('draft') + '</select>' +
+    '<span class="hint">Workflow: draft → pending (waiting for review) → approved → published. ' +
+    '<strong>Only published questions appear to students</strong> in quizzes. Rejected questions stay hidden.</span></div>' +
+    '<div id="qDupWarn" aria-live="polite"></div>' +
     '<div class="btn-row"><button class="btn btn-pri" id="qSave" type="submit">Save question</button>' +
+    '<button class="btn btn-ghost" id="qDupCheck" type="button">🔍 Check for duplicates</button>' +
     '<button class="btn btn-ghost hidden" id="qCancel" type="button">Cancel editing</button></div></form></div>' +
     '<div class="card"><h3>Question bank</h3>' +
     '<div class="toolbar">' +
@@ -687,8 +885,8 @@ SECTION_LOADERS.questions = async function () {
     '<div class="field"><label for="qfChapter">Chapter</label><select id="qfChapter" aria-label="Filter by chapter"></select></div>' +
     '<div class="field"><label for="qfDifficulty">Difficulty</label><select id="qfDifficulty" aria-label="Filter by difficulty"><option value="">All</option>' + diffOpts + '</select></div>' +
     '<div class="field"><label for="qfType">Type</label><select id="qfType" aria-label="Filter by type"><option value="">All</option>' + typeOpts + '</select></div>' +
-    '<div class="field"><label for="qfPublished">Status</label><select id="qfPublished" aria-label="Filter by published status">' +
-    '<option value="">All</option><option value="true">Published</option><option value="false">Draft</option></select></div>' +
+    '<div class="field"><label for="qfStatus">Approval status</label><select id="qfStatus" aria-label="Filter by approval status">' +
+    '<option value="">All statuses</option>' + statusOptions('') + '</select></div>' +
     '<button class="btn btn-pri btn-sm" id="qfApply" type="button">Apply filters</button></div>' +
     '<div id="qList"><p class="admin-loading">Loading…</p></div></div>';
 
@@ -756,9 +954,10 @@ SECTION_LOADERS.questions = async function () {
   renderTypeFields();
 
   function showImagePreview(url) {
-    $('#qImagePreview').innerHTML = url
-      ? '<img class="img-preview" src="' + esc(url) + '" alt="Question image preview">'
-      : '';
+    var safe = safeUrl(url);
+    $('#qImagePreview').innerHTML = safe
+      ? '<img class="img-preview" src="' + esc(safe) + '" alt="Question image preview">'
+      : (url ? '<div class="warn-box">That image URL is not allowed — use an https:// image link.</div>' : '');
   }
   $('#qImageUrl').addEventListener('input', function () { showImagePreview(this.value.trim()); });
   $('#qImageFile').addEventListener('change', async function () {
@@ -783,6 +982,7 @@ SECTION_LOADERS.questions = async function () {
     $('#qForm').reset();
     $('#qType').value = 'mcq'; $('#qDifficulty').value = 'Medium'; $('#qMarks').value = 1;
     renderTypeFields(); showImagePreview('');
+    $('#qStatus').value = 'draft'; $('#qDupWarn').innerHTML = '';
     setOrganize('q', {});
     $('#qFormTitle').textContent = 'Add a question';
     $('#qCancel').classList.add('hidden');
@@ -829,6 +1029,25 @@ SECTION_LOADERS.questions = async function () {
     fail('Unknown question type.', 'qType');
   }
 
+  async function checkDuplicates(stem, subjectId) {
+    var local = findDuplicates(stem, state.questionsCache, state.editQuestionId);
+    var server = [];
+    try { server = await serverDuplicates(stem, state.editQuestionId, subjectId); }
+    catch (e) { /* server check unavailable — client result still shown */ }
+    return mergeDups(local, server);
+  }
+  $('#qDupCheck').addEventListener('click', async function () {
+    var stem = $('#qStem').value.trim();
+    if (!stem) { fieldError($('#qStem'), 'Write the question first, then check for duplicates.'); $('#qStem').focus(); return; }
+    var btn = this; setBusy(btn, true, 'Checking…');
+    try {
+      var dups = await checkDuplicates(stem, readOrganize('q').subject_id);
+      $('#qDupWarn').innerHTML = dups.length ? dupListHtml(dups)
+        : '<div class="ok-box">✓ No likely duplicates found among the loaded questions' +
+          (apiHas('checkDuplicateQuestion') ? ' or in the server check' : ' (server duplicate check is still pending)') + '.</div>';
+    } finally { setBusy(btn, false); }
+  });
+
   $('#qForm').addEventListener('submit', async function (ev) {
     ev.preventDefault(); clearFieldErrors(ev.target); clearMsg($('#qMsg'));
     var stem = $('#qStem').value.trim();
@@ -853,8 +1072,20 @@ SECTION_LOADERS.questions = async function () {
       level_id: org.level_id, curriculum_id: org.curriculum_id, program_id: org.program_id,
       subject_id: org.subject_id, chapter_id: org.chapter_id, topic_id: org.topic_id,
       difficulty: $('#qDifficulty').value, marks: marks,
-      is_published: $('#qPublished').checked
+      status: $('#qStatus').value,
+      is_published: $('#qStatus').value === 'published'
     };
+    /* Duplicate check against loaded questions (+ server when available). */
+    var dups = await checkDuplicates(stem, org.subject_id);
+    if (dups.length) {
+      $('#qDupWarn').innerHTML = dupListHtml(dups);
+      if (!confirm('Possible duplicate question(s) found (' +
+          dups.map(function (d) { return Math.round(d.score * 100) + '% similar: ' + d.stem; }).join('\n') +
+          ').\n\nSave anyway?')) {
+        showMsg($('#qMsg'), 'err', 'Save cancelled — check the possible duplicates above, or save again and confirm to keep both.');
+        return;
+      }
+    } else { $('#qDupWarn').innerHTML = ''; }
     var btn = $('#qSave'); setBusy(btn, true, 'Saving…');
     try {
       if (state.editQuestionId) await API.adminUpdate('questions', state.editQuestionId, payload);
@@ -865,6 +1096,19 @@ SECTION_LOADERS.questions = async function () {
     finally { setBusy(btn, false); }
   });
 
+  function approvalButtons(r) {
+    var st = questionStatus(r), h = '';
+    function b(next, label) {
+      return '<button class="btn btn-ghost btn-sm" type="button" data-qstatus="' + esc(r.id) +
+        '" data-next="' + next + '" aria-label="' + label + ' question: ' + esc(r.stem) + '">' + label + '</button>';
+    }
+    if (st === 'draft' || st === 'rejected') h += b('pending', 'Submit for review');
+    if (st === 'pending' || st === 'draft') h += b('approved', '✓ Approve');
+    if (st === 'approved') h += b('published', 'Publish');
+    if (st === 'published') h += b('approved', 'Unpublish');
+    if (st !== 'rejected' && st !== 'published') h += b('rejected', 'Reject');
+    return h;
+  }
   async function renderList() {
     var list = $('#qList');
     list.innerHTML = '<p class="admin-loading">Loading questions…</p>';
@@ -876,7 +1120,8 @@ SECTION_LOADERS.questions = async function () {
     if ($('#qfChapter').value) filters.chapter_id = $('#qfChapter').value;
     if ($('#qfDifficulty').value) filters.difficulty = $('#qfDifficulty').value;
     if ($('#qfType').value) filters.type = $('#qfType').value;
-    if ($('#qfPublished').value !== '') filters.is_published = $('#qfPublished').value === 'true';
+    if ($('#qfStatus').value) { filters.status = $('#qfStatus').value;
+      filters.is_published = filters.status === 'published'; }
     var rows = asArray(await API.adminList('questions', filters));
     /* Client-side safety filter in case the backend ignores a filter. */
     rows = rows.filter(function (r) {
@@ -886,7 +1131,7 @@ SECTION_LOADERS.questions = async function () {
       if (filters.chapter_id && String(r.chapter_id) !== String(filters.chapter_id)) return false;
       if (filters.difficulty && r.difficulty !== filters.difficulty) return false;
       if (filters.type && r.type !== filters.type) return false;
-      if (typeof filters.is_published === 'boolean' && !!r.is_published !== filters.is_published) return false;
+      if (filters.status && questionStatus(r) !== filters.status) return false;
       return true;
     }).slice(0, 100);
     state.questionsCache = rows;
@@ -896,15 +1141,15 @@ SECTION_LOADERS.questions = async function () {
       return;
     }
     list.innerHTML = '<p class="result-count">Showing ' + rows.length + ' question(s) (max 100 — use filters to narrow down)</p>' +
-      '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Question</th><th>Type</th><th>Subject / Chapter</th><th>Difficulty</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Question</th><th scope="col">Type</th><th scope="col">Subject / Chapter</th><th scope="col">Difficulty</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.stem) + '</strong>' +
-          (r.image_url ? '<div><img class="img-preview" style="max-width:140px" src="' + esc(r.image_url) + '" alt=""></div>' : '') +
+          (safeUrl(r.image_url) ? '<div><img class="img-preview" style="max-width:140px" src="' + esc(safeUrl(r.image_url)) + '" alt=""></div>' : '') +
           '</td><td>' + esc(typeLabel(r.type)) + '</td><td>' + esc(lookupName('subjects', r.subject_id)) +
           '<div class="muted small">' + esc(lookupName('chapters', r.chapter_id)) + '</div></td><td>' +
-          badgeForDifficulty(r.difficulty) + '</td><td>' +
-          (r.is_published ? '<span class="badge b-pub">Published</span>' : '<span class="badge b-draft">Draft</span>') +
-          '</td><td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" data-qedit="' + esc(r.id) + '">Edit</button>' +
+          badgeForDifficulty(r.difficulty) + '</td><td>' + statusBadge(r) +
+          '</td><td class="row-actions">' + approvalButtons(r) +
+          '<button class="btn btn-ghost btn-sm" type="button" data-qedit="' + esc(r.id) + '">Edit</button>' +
           '<button class="btn btn-danger btn-sm" type="button" data-qdel="' + esc(r.id) + '">Delete</button></td></tr>';
       }).join('') + '</tbody></table></div>';
     $$('[data-qedit]', list).forEach(function (b) { b.addEventListener('click', function () {
@@ -919,7 +1164,7 @@ SECTION_LOADERS.questions = async function () {
       $('#qMarks').value = r.marks != null ? r.marks : 1;
       $('#qImageUrl').value = r.image_url || '';
       showImagePreview(r.image_url || '');
-      $('#qPublished').checked = !!r.is_published;
+      $('#qStatus').value = questionStatus(r); $('#qDupWarn').innerHTML = '';
       setOrganize('q', r);
       $('#qFormTitle').textContent = 'Edit question';
       $('#qCancel').classList.remove('hidden');
@@ -936,6 +1181,21 @@ SECTION_LOADERS.questions = async function () {
       await renderList();
     }); });
   }
+  /* approval actions are wired inside renderList via delegation below */
+  $('#qList').addEventListener('click', async function (ev) {
+    var b = ev.target.closest ? ev.target.closest('[data-qstatus]') : null;
+    if (!b || b.disabled) return;
+    if (!can('approve')) { showMsg($('#qMsg'), 'err', permNote('approve')); return; }
+    var next = b.dataset.next;
+    if (!apiHas('setQuestionStatus')) { showMsg($('#qMsg'), 'err', pendingMsg('Question approval')); return; }
+    setBusy(b, true, '…');
+    try {
+      await API.setQuestionStatus(b.dataset.qstatus, next);
+      showMsg($('#qMsg'), 'ok', 'Question status changed to ' + next + '.' +
+        (next === 'published' ? ' Students can now see it in quizzes.' : ' Only published questions appear to students.'));
+      await renderList();
+    } catch (e) { showMsg($('#qMsg'), 'err', 'Status change failed: ' + errText(e)); setBusy(b, false); }
+  });
   $('#qfApply').addEventListener('click', function () {
     renderList().catch(function (e) { showMsg($('#qMsg'), 'err', 'Could not load questions: ' + errText(e)); });
   });
@@ -980,6 +1240,9 @@ SECTION_LOADERS.quizzes = async function () {
     '<div class="field"><label for="quizDifficulty">Difficulty</label><select id="quizDifficulty" aria-label="Difficulty"><option value="">Mixed / any</option>' + diffOpts + '</select></div>' +
     '<div class="field wide"><label for="quizDesc">Description</label><textarea id="quizDesc" rows="2" placeholder="What does this quiz cover?"></textarea></div>' +
     '</div><h3>Organise this quiz</h3>' + organizeFieldsHtml('z') +
+    '<div class="field"><label for="quizAccess">Access</label><select id="quizAccess" aria-label="Quiz access">' +
+    '<option value="free">Free — every student</option><option value="premium">Premium (preparation only)</option></select>' +
+    '<span class="hint">Premium is preparation only: <strong>payments are not active yet</strong>, so marking a quiz premium does not charge students or unlock anything by payment.</span></div>' +
     '<label class="check-row"><input id="quizPublished" type="checkbox"> Published (students can take it)</label>' +
     '<h3>Pick questions</h3>' +
     '<div class="toolbar">' +
@@ -1025,7 +1288,7 @@ SECTION_LOADERS.quizzes = async function () {
     if ($('#pickDifficulty').value) filters.difficulty = $('#pickDifficulty').value;
     if ($('#pickType').value) filters.type = $('#pickType').value;
     var rows = asArray(await API.adminList('questions', filters)).filter(function (r) {
-      if (!r.is_published) return false;
+      if (questionStatus(r) !== 'published') return false;
       if (filters.subject_id && String(r.subject_id) !== String(filters.subject_id)) return false;
       if (filters.chapter_id && String(r.chapter_id) !== String(filters.chapter_id)) return false;
       if (filters.difficulty && r.difficulty !== filters.difficulty) return false;
@@ -1103,6 +1366,7 @@ SECTION_LOADERS.quizzes = async function () {
       level_id: org.level_id, curriculum_id: org.curriculum_id, program_id: org.program_id,
       subject_id: org.subject_id, chapter_id: org.chapter_id, topic_id: org.topic_id,
       difficulty: $('#quizDifficulty').value || null,
+      access: $('#quizAccess').value === 'premium' ? 'premium' : 'free',
       is_published: $('#quizPublished').checked
     };
     var btn = $('#quizSave'); setBusy(btn, true, 'Saving…');
@@ -1129,11 +1393,13 @@ SECTION_LOADERS.quizzes = async function () {
       list.innerHTML = emptyHtml('📝', 'No quizzes yet', 'Create your first quiz above — pick published questions for it.');
       return;
     }
-    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Quiz</th><th>Type</th><th>Questions</th><th>Subject</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Quiz</th><th scope="col">Type</th><th scope="col">Questions</th><th scope="col">Subject</th><th scope="col">Access</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.title) + '</strong><div class="muted small"><code class="inline">' + esc(r.slug) + '</code> · ' +
           esc(r.duration_minutes) + ' min · pass ' + esc(r.passing_marks) + '</div></td><td>' + esc(r.quiz_type) +
           '</td><td>' + esc(r.total_questions) + '</td><td>' + esc(lookupName('subjects', r.subject_id)) + '</td><td>' +
+          ((r.access === 'premium' || r.is_premium) ? '<span class="badge b-premium">⭐ Premium</span>' : '<span class="badge b-free">Free</span>') +
+          '</td><td>' +
           (r.is_published ? '<span class="badge b-pub">Published</span>' : '<span class="badge b-draft">Draft</span>') +
           '</td><td class="row-actions">' +
           '<button class="btn btn-ghost btn-sm" type="button" data-zedit="' + esc(r.id) + '">Edit</button>' +
@@ -1153,6 +1419,7 @@ SECTION_LOADERS.quizzes = async function () {
       $('#quizPassing').value = r.passing_marks != null ? r.passing_marks : 0;
       $('#quizDifficulty').value = r.difficulty || '';
       $('#quizPublished').checked = !!r.is_published;
+      $('#quizAccess').value = (r.access === 'premium' || r.is_premium) ? 'premium' : 'free';
       setOrganize('z', r);
       $('#quizFormTitle').textContent = 'Edit quiz: ' + r.title;
       $('#quizCancel').classList.remove('hidden');
@@ -1202,7 +1469,11 @@ SECTION_LOADERS.students = async function () {
     '<div class="toolbar"><div class="field grow"><label for="studentSearch">Search students</label>' +
     '<input id="studentSearch" type="search" placeholder="Search by name or email…" aria-label="Search students"></div>' +
     '<button class="btn btn-pri btn-sm" id="studentApply" type="button">Search</button></div>' +
-    '<p class="small muted">Changing a role to <strong>admin</strong> gives full control of this panel. You cannot demote or deactivate your own account.</p>' +
+    '<p class="small muted">Roles: <strong>student</strong> (no panel), <strong>viewer</strong> (read-only), ' +
+    '<strong>editor</strong> (content, approval, inbox, announcements), <strong>super_admin</strong> (everything, including roles and backups). ' +
+    (can('roles') ? 'You cannot demote or deactivate your own account.'
+                  : 'Only a super admin can change roles or activate/deactivate accounts — these controls are disabled for your role.') +
+    ' See Roles &amp; Permissions for the full matrix.</p>' +
     '<div id="studentList"><p class="admin-loading">Loading…</p></div></div>';
   async function renderList() {
     var list = $('#studentList');
@@ -1213,16 +1484,22 @@ SECTION_LOADERS.students = async function () {
       return;
     }
     list.innerHTML = '<p class="result-count">' + rows.length + ' account(s)</p>' +
-      '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Level</th><th>Role</th><th>Active</th><th>Joined</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Level</th><th scope="col">Role</th><th scope="col">Active</th><th scope="col">Joined</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var isSelf = state.profile && String(r.id) === String(state.profile.id);
         return '<tr><td><strong>' + esc(r.full_name || '—') + '</strong>' + (isSelf ? ' <span class="badge b-admin">You</span>' : '') +
           '</td><td>' + esc(r.email || '—') + '</td><td>' + esc(lookupName('levels', r.level_id)) + '</td>' +
-          '<td><select data-role="' + esc(r.id) + '" aria-label="Role for ' + esc(r.email || 'student') + '"' + (isSelf ? ' disabled title="You cannot change your own role"' : '') + '>' +
-          '<option value="student"' + (r.role !== 'admin' ? ' selected' : '') + '>student</option>' +
-          '<option value="admin"' + (r.role === 'admin' ? ' selected' : '') + '>admin</option></select></td>' +
+          '<td><select data-role="' + esc(r.id) + '" aria-label="Role for ' + esc(r.email || 'student') + '"' +
+          (isSelf ? ' disabled data-self-locked="1" title="You cannot change your own role"' : '') + '>' +
+          ['student', 'viewer', 'editor', 'super_admin'].map(function (role) {
+            return '<option value="' + role + '"' + (r.role === role ? ' selected' : '') + '>' + role + '</option>';
+          }).join('') +
+          (r.role === 'admin' ? '<option value="admin" selected>admin (legacy = super_admin)</option>' : '') +
+          (['student','viewer','editor','super_admin','admin'].indexOf(r.role) < 0
+            ? '<option value="' + esc(r.role || '') + '" selected>' + esc(r.role || 'not set') + ' (pending)</option>' : '') +
+          '</select></td>' +
           '<td><label class="check-row" style="padding:0"><input type="checkbox" data-active="' + esc(r.id) + '"' +
-          (r.is_active === false ? '' : ' checked') + (isSelf ? ' disabled title="You cannot deactivate yourself"' : '') +
+          (r.is_active === false ? '' : ' checked') + (isSelf ? ' disabled data-self-locked="1" title="You cannot deactivate yourself"' : '') +
           ' aria-label="Active"> ' + (r.is_active === false ? 'Inactive' : 'Active') + '</label></td>' +
           '<td>' + esc(fmtDate(r.created_at)) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
@@ -1230,13 +1507,15 @@ SECTION_LOADERS.students = async function () {
       sel.addEventListener('change', async function () {
         var row = rows.filter(function (x) { return String(x.id) === sel.dataset.role; })[0];
         var next = sel.value;
+        if (!can('roles')) { showMsg($('#studentMsg'), 'err', permNote('roles')); sel.value = row ? row.role : 'student'; return; }
+        if (!apiHas('setUserRole')) { showMsg($('#studentMsg'), 'err', pendingMsg('Role management')); sel.value = row ? row.role : 'student'; return; }
         if (!confirm('Change role of ' + (row ? (row.email || row.full_name) : 'this account') +
-                     ' to "' + next + '"?' + (next === 'admin' ? '\n\nAdmins have full control of questions, quizzes, students and results.' : ''))) {
+                     ' to "' + next + '"?' + (next === 'super_admin' ? '\n\nSuper admins have full control, including roles and backups.' : ''))) {
           sel.value = row ? row.role : 'student';
           return;
         }
         try {
-          await API.adminUpdateStudent(sel.dataset.role, { role: next });
+          await API.setUserRole(sel.dataset.role, next);
           showMsg($('#studentMsg'), 'ok', 'Role updated to ' + next + '.');
           await renderList();
         } catch (e) {
@@ -1248,6 +1527,7 @@ SECTION_LOADERS.students = async function () {
     $$('[data-active]', list).forEach(function (cb) {
       cb.addEventListener('change', async function () {
         var row = rows.filter(function (x) { return String(x.id) === cb.dataset.active; })[0];
+        if (!can('roles')) { showMsg($('#studentMsg'), 'err', permNote('roles')); cb.checked = !cb.checked; return; }
         try {
           await API.adminUpdateStudent(cb.dataset.active, { is_active: cb.checked });
           showMsg($('#studentMsg'), 'ok', (row ? (row.email || 'Account') : 'Account') +
@@ -1358,7 +1638,7 @@ SECTION_LOADERS.results = async function () {
       return;
     }
     list.innerHTML = '<p class="result-count">' + rows.length + ' attempt(s)</p>' +
-      '<div class="table-wrap"><table class="admin-table"><thead><tr><th>Student</th><th>Quiz</th><th>Score</th><th>Marks</th><th>Result</th><th>Time</th><th>Date</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Student</th><th scope="col">Quiz</th><th scope="col">Score</th><th scope="col">Marks</th><th scope="col">Result</th><th scope="col">Time</th><th scope="col">Date</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td><strong>' + esc(r.student_name || r.student_email || 'Student') + '</strong></td><td>' +
           esc(r.quiz_title || 'Quiz') + '</td><td>' + esc(Math.round(Number(r.percentage) || 0)) + '%</td><td>' +
@@ -1434,7 +1714,10 @@ SECTION_LOADERS.importexport = async function () {
     '<li><strong>matching</strong>: option_a = left items separated by <code class="inline">|</code>, option_b = right items separated by <code class="inline">|</code>, correct = pairs like <code class="inline">0-1;1-0</code> (left index-right index)</li>' +
     '<li><strong>level_slug / subject_slug / chapter_slug</strong>: must match slugs in the Levels, Subjects and Chapters tabs</li>' +
     '<li><strong>difficulty</strong>: Beginner, Easy, Medium, Advanced or Expert (blank = Medium) · <strong>marks</strong>: blank = 1</li>' +
-    '<li><strong>explanation</strong> is required for every row. Quoted fields with commas are supported.</li></ul>' +
+    '<li><strong>explanation</strong> is required for every row. Quoted fields with commas are supported.</li>' +
+    '<li>Imported questions start as <strong>draft</strong> — approve and publish them in the Questions tab. Only published questions appear to students.</li>' +
+    '<li>Before importing, rows are checked for <strong>duplicates</strong> against each other and the loaded question bank; you can cancel or import anyway.</li></ul>' +
+    (can('content') ? '' : '<div class="warn-box" role="note">' + esc(permNote('content')) + '</div>') +
     '<div class="btn-row"><button class="btn btn-ghost" id="csvTemplate" type="button">⬇ Download CSV template</button></div>' +
     '<div class="field" style="margin-top:16px"><label for="csvFile">Choose CSV file</label>' +
     '<input id="csvFile" type="file" accept=".csv,text/csv" aria-label="Choose CSV file to import"></div>' +
@@ -1537,6 +1820,7 @@ SECTION_LOADERS.importexport = async function () {
       explanation: explanation, level_slug: levelSlug || null,
       subject_slug: subjectSlug || null, chapter_slug: chapterSlug || null,
       difficulty: diffMatch, marks: marks, image_url: get('image_url') || null,
+      status: 'draft', is_published: false,
       _line: lineNo
     };
   }
@@ -1566,7 +1850,46 @@ SECTION_LOADERS.importexport = async function () {
         catch (e) { errors.push({ row: i + 1, message: e.message }); }
       }
       progress.textContent = 'Checked ' + (table.length - 1) + ' row(s): ' + valid.length +
-        ' valid, ' + errors.length + ' with errors. Importing valid rows…';
+        ' valid, ' + errors.length + ' with errors. Checking for duplicates…';
+      /* Duplicate check: rows vs each other + loaded/fetched question bank,
+         plus the server check per row for smaller files when available. */
+      var bank = state.questionsCache.slice();
+      try {
+        var fetched = asArray(await API.adminList('questions', { limit: 500 }));
+        var seenIds = {};
+        bank.forEach(function (r) { if (r.id != null) seenIds[String(r.id)] = true; });
+        fetched.forEach(function (r) { if (r.id == null || !seenIds[String(r.id)]) bank.push(r); });
+      } catch (e) { /* use whatever is already loaded */ }
+      var dupWarnings = [];
+      for (var di = 0; di < valid.length; di++) {
+        var row = valid[di];
+        var others = valid.filter(function (o) { return o !== row; })
+          .map(function (o) { return { stem: o.stem, _line: o._line, _source: 'this CSV file' }; });
+        var found = findDuplicates(row.stem, others.concat(bank), null);
+        if (apiHas('checkDuplicateQuestion') && valid.length <= 50) {
+          try { found = mergeDups(found, await serverDuplicates(row.stem, null, null)); } catch (e) {}
+        }
+        if (found.length) dupWarnings.push({ line: row._line, stem: row.stem, dups: found });
+      }
+      if (dupWarnings.length) {
+        $('#importReport').innerHTML = '<div class="warn-box" role="alert">⚠️ <strong>Possible duplicates in this CSV (' +
+          dupWarnings.length + ' row(s)):</strong><ul class="dup-list">' +
+          dupWarnings.map(function (w) {
+            return '<li><strong>Row ' + esc(w.line) + ':</strong> ' + esc(w.stem) + '<ul>' +
+              w.dups.map(function (d) {
+                return '<li>' + Math.round(d.score * 100) + '% similar' +
+                  (d.line ? ' to CSV row ' + esc(d.line) : '') + ' — ' + esc(d.stem) +
+                  ' <span class="muted">[' + esc(d.source) + ']</span></li>';
+              }).join('') + '</ul></li>';
+          }).join('') + '</ul></div>';
+        progress.textContent = '';
+        if (!confirm('Possible duplicate question(s) found in ' + dupWarnings.length +
+            ' CSV row(s). See the list on the page.\n\nImport anyway?')) {
+          showMsg($('#importMsg'), 'err', 'Import cancelled — remove or edit the duplicate rows in your CSV, then import again. Nothing was imported.');
+          return;
+        }
+      }
+      progress.textContent = 'Importing valid rows…';
       var imported = 0, failed = errors.length;
       if (valid.length) {
         var payload = valid.map(function (r) {
@@ -1601,11 +1924,331 @@ SECTION_LOADERS.importexport = async function () {
   await loadLookups();
 };
 
+/* ---------- Reports & feedback inbox ---------- */
+function personLabel(r) {
+  if (!r) return '—';
+  var who = r.reporter_name || r.reporter_email || r.name || r.email ||
+    (r.reporter && (r.reporter.full_name || r.reporter.email)) ||
+    (r.user && (r.user.full_name || r.user.email)) || r.reporter_id || r.user_id;
+  return who ? String(who) : 'Guest / unknown';
+}
+function reportQuestion(r) {
+  return (r && (r.question_stem || r.question_text || r.stem ||
+    (r.question && r.question.stem))) || (r && r.question_id ? 'Question ' + r.question_id : '—');
+}
+SECTION_LOADERS.inbox = async function () {
+  var body = $('#inboxBody');
+  body.innerHTML =
+    '<div class="card"><h3>🚩 Question reports</h3><div id="reportMsg" class="msg" role="alert"></div>' +
+    '<p class="small muted">Students report a question when something looks wrong. Resolve it after fixing the question, or dismiss it if the question is fine.</p>' +
+    '<div class="toolbar"><div class="field"><label for="reportStatus">Status</label>' +
+    '<select id="reportStatus" aria-label="Filter reports by status"><option value="">All</option>' +
+    '<option value="open" selected>Open</option><option value="resolved">Resolved</option>' +
+    '<option value="dismissed">Dismissed</option><option value="pending">Pending</option></select></div>' +
+    '<button class="btn btn-pri btn-sm" id="reportApply" type="button">Apply filter</button></div>' +
+    '<div id="reportList"><p class="admin-loading">Loading…</p></div></div>' +
+    '<div class="card"><h3>💬 Student feedback</h3><div id="feedbackList"><p class="admin-loading">Loading…</p></div></div>';
+  async function renderReports() {
+    var list = $('#reportList');
+    if (!apiHas('listReports')) { list.innerHTML = pendingHtml('Question reports inbox'); return; }
+    list.innerHTML = '<p class="admin-loading">Loading reports…</p>';
+    var status = $('#reportStatus').value;
+    var rows = asArray(await API.listReports(status ? { status: status } : {}));
+    if (status) rows = rows.filter(function (r) { return String(r.status || 'open') === status; });
+    if (!rows.length) {
+      list.innerHTML = emptyHtml('🚩', 'No reports here', status
+        ? 'No ' + status + ' question reports. When students report a question, it will appear here.'
+        : 'No question reports yet. When students report a question, it will appear here.');
+      return;
+    }
+    list.innerHTML = '<p class="result-count">' + rows.length + ' report(s)</p>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Question</th><th scope="col">Reason</th>' +
+      '<th scope="col">Reporter</th><th scope="col">Status</th><th scope="col">Date</th><th scope="col">Actions</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var st = String(r.status || 'open');
+        var open = (st === 'open' || st === 'pending' || st === 'new');
+        return '<tr><td><strong>' + esc(reportQuestion(r)) + '</strong>' +
+          ((r.details || r.message) ? '<div class="muted small">' + esc(r.details || r.message) + '</div>' : '') +
+          '</td><td>' + esc(r.reason || r.category || '—') + '</td><td>' + esc(personLabel(r)) +
+          '</td><td><span class="badge b-report-' + esc(st) + '">' + esc(st) + '</span></td><td>' +
+          esc(fmtDate(r.created_at)) + '</td><td class="row-actions">' +
+          (open
+            ? '<button class="btn btn-ghost btn-sm" type="button" data-report-resolve="' + esc(r.id) + '">✓ Resolve</button>' +
+              '<button class="btn btn-ghost btn-sm" type="button" data-report-dismiss="' + esc(r.id) + '">Dismiss</button>'
+            : '<span class="muted small">Done</span>') +
+          '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    $$('[data-report-resolve],[data-report-dismiss]', list).forEach(function (b) {
+      b.addEventListener('click', async function () {
+        if (!can('inbox')) { showMsg($('#reportMsg'), 'err', permNote('inbox')); return; }
+        var action = b.hasAttribute('data-report-resolve') ? 'resolved' : 'dismissed';
+        var id = b.dataset.reportResolve || b.dataset.reportDismiss;
+        if (!apiHas('resolveReport')) { showMsg($('#reportMsg'), 'err', pendingMsg('Resolving reports')); return; }
+        setBusy(b, true, '…');
+        try {
+          await API.resolveReport(id, action);
+          showMsg($('#reportMsg'), 'ok', 'Report ' + action + '.');
+          await renderReports();
+        } catch (e) { showMsg($('#reportMsg'), 'err', 'Could not update report: ' + errText(e)); setBusy(b, false); }
+      });
+    });
+    gateMutations(list);
+  }
+  async function renderFeedback() {
+    var list = $('#feedbackList');
+    if (!apiHas('listFeedback')) { list.innerHTML = pendingHtml('Student feedback inbox'); return; }
+    var rows = asArray(await API.listFeedback({}));
+    if (!rows.length) {
+      list.innerHTML = emptyHtml('💬', 'No feedback yet', 'When students send feedback, it will appear here.');
+      return;
+    }
+    list.innerHTML = '<p class="result-count">' + rows.length + ' feedback message(s)</p>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">From</th><th scope="col">Message</th>' +
+      '<th scope="col">Status</th><th scope="col">Date</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td><strong>' + esc(personLabel(r)) + '</strong>' +
+          (r.category || r.subject ? '<div class="muted small">' + esc(r.category || r.subject) + '</div>' : '') +
+          '</td><td>' + esc(r.message || r.body || r.text || '—') +
+          (r.rating != null ? '<div class="muted small">Rating: ' + esc(r.rating) + '</div>' : '') +
+          '</td><td><span class="badge b-draft">' + esc(r.status || 'new') + '</span></td><td>' +
+          esc(fmtDate(r.created_at)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  $('#reportApply').addEventListener('click', function () {
+    renderReports().catch(function (e) { showMsg($('#reportMsg'), 'err', 'Could not load reports: ' + errText(e)); });
+  });
+  await renderReports();
+  await renderFeedback();
+};
+
+/* ---------- Announcements ---------- */
+SECTION_LOADERS.announcements = async function () {
+  var body = $('#announcementsBody');
+  body.innerHTML =
+    '<div class="card"><h3>📢 Send an announcement</h3><div id="annMsg" class="msg" role="alert"></div>' +
+    (can('announce') ? '' : '<div class="warn-box" role="note">' + esc(permNote('announce')) + '</div>') +
+    '<form id="annForm" novalidate><div class="form-grid">' +
+    '<div class="field"><label for="annTitle">Title *</label><input id="annTitle" type="text" placeholder="e.g. New MDCAT quizzes added" required></div>' +
+    '<div class="field"><label for="annLevel">Audience</label><select id="annLevel" aria-label="Announcement audience level"></select>' +
+    '<span class="hint">All students, or only one level.</span></div>' +
+    '<div class="field wide"><label for="annBody">Message *</label>' +
+    '<textarea id="annBody" rows="4" placeholder="Write the announcement students will see…" required></textarea></div>' +
+    '</div><div class="btn-row"><button class="btn btn-pri" id="annSend" type="submit">Send announcement</button></div></form></div>' +
+    '<div class="card"><h3>Past announcements</h3><div id="annList"><p class="admin-loading">Loading…</p></div></div>';
+  await loadLookups();
+  fillSelect($('#annLevel'), state.lookups.levels, 'All students (every level)');
+  function renderPast(rows) {
+    var list = $('#annList');
+    if (!rows || !rows.length) {
+      list.innerHTML = emptyHtml('📢', 'No past announcements to show',
+        apiHas('listAnnouncements') ? 'Announcements you send will be listed here.'
+          : 'Past announcements will be listed here when the backend provides them. Sending uses the announcement service above.');
+      return;
+    }
+    list.innerHTML = '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Title</th>' +
+      '<th scope="col">Message</th><th scope="col">Audience</th><th scope="col">Date</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td><strong>' + esc(r.title || '—') + '</strong></td><td>' + esc(r.body || r.message || '') +
+          '</td><td>' + esc(r.level_id ? lookupName('levels', r.level_id) : (r.audience || 'All students')) +
+          '</td><td>' + esc(fmtDate(r.created_at)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  if (apiHas('listAnnouncements')) {
+    try { renderPast(asArray(await API.listAnnouncements({}))); }
+    catch (e) { $('#annList').innerHTML = pendingHtml('Past announcements'); }
+  } else { renderPast(null); }
+  $('#annForm').addEventListener('submit', async function (ev) {
+    ev.preventDefault(); clearFieldErrors(ev.target); clearMsg($('#annMsg'));
+    if (!can('announce')) { showMsg($('#annMsg'), 'err', permNote('announce')); return; }
+    var title = $('#annTitle').value.trim(), text = $('#annBody').value.trim();
+    if (!title) { fieldError($('#annTitle'), 'Announcement title is required.'); $('#annTitle').focus(); return; }
+    if (!text) { fieldError($('#annBody'), 'Announcement message is required.'); $('#annBody').focus(); return; }
+    var levelId = $('#annLevel').value || null;
+    if (!confirm('Send this announcement to ' +
+        (levelId ? lookupName('levels', levelId) + ' students' : 'ALL students') + '?\n\n' + title + '\n' + text)) return;
+    if (!apiHas('sendAnnouncement')) { showMsg($('#annMsg'), 'err', pendingMsg('Sending announcements')); return; }
+    var btn = $('#annSend'); setBusy(btn, true, 'Sending…');
+    try {
+      var res = await API.sendAnnouncement({
+        title: title, body: text, message: text,
+        audience: levelId ? 'level' : 'all', level_id: levelId
+      });
+      showMsg($('#annMsg'), 'ok', 'Announcement sent.');
+      ev.target.reset(); fillSelect($('#annLevel'), state.lookups.levels, 'All students (every level)');
+      var past = asArray(res && (res.announcements || res.items || res));
+      if (past.length) renderPast(past);
+      else if (apiHas('listAnnouncements')) renderPast(asArray(await API.listAnnouncements({})));
+    } catch (e) { showMsg($('#annMsg'), 'err', 'Send failed: ' + errText(e)); }
+    finally { setBusy(btn, false); gateMutations(document); }
+  });
+};
+
+/* ---------- Backups & activity logs ---------- */
+SECTION_LOADERS.backups = async function () {
+  var body = $('#backupsBody');
+  body.innerHTML =
+    '<div class="card"><h3>💾 Backups</h3><div id="backupMsg" class="msg" role="alert"></div>' +
+    '<p class="small muted">Automatic backups activate when the backend is connected, and how often they run depends on the backend provider. ' +
+    'Until then, use <strong>Download data export</strong> below to keep your own copy of questions and results.</p>' +
+    '<div id="backupStatus"><p class="admin-loading">Loading backup status…</p></div>' +
+    '<div class="form-grid"><div class="field"><label for="backupSchedule">Backup schedule</label>' +
+    '<select id="backupSchedule" aria-label="Backup schedule"><option value="manual">Manual only</option>' +
+    '<option value="daily">Daily</option><option value="weekly">Weekly</option></select>' +
+    '<span class="hint">Super admin only. Takes effect when the backend backup service is connected.</span></div></div>' +
+    '<div class="btn-row">' +
+    '<button class="btn btn-ghost" id="backupScheduleSave" type="button">Save schedule</button>' +
+    '<button class="btn btn-pri" id="backupTrigger" type="button">▶ Run backup now</button>' +
+    '<button class="btn btn-ghost" id="backupExport" type="button">⬇ Download data export (questions + results CSV)</button>' +
+    '</div>' + (can('backup') ? '' : '<p class="small muted">' + esc(permNote('backup')) + '</p>') + '</div>' +
+    '<div class="card"><h3>🧾 Activity log</h3><div id="logMsg" class="msg" role="alert"></div>' +
+    '<div class="toolbar"><div class="field grow"><label for="logSearch">Filter activity</label>' +
+    '<input id="logSearch" type="search" placeholder="Search who, action or item…" aria-label="Filter activity log"></div>' +
+    '<button class="btn btn-pri btn-sm" id="logApply" type="button">Apply filter</button></div>' +
+    '<div id="logList"><p class="admin-loading">Loading…</p></div></div>';
+  async function renderStatus() {
+    var box = $('#backupStatus');
+    if (!apiHas('getBackupStatus')) { box.innerHTML = pendingHtml('Automatic backup status'); return; }
+    try {
+      var st = await API.getBackupStatus() || {};
+      if (st.schedule) $('#backupSchedule').value = st.schedule;
+      var rows = [
+        ['Status', st.status || (st.enabled ? 'Enabled' : 'Not enabled yet')],
+        ['Schedule', st.schedule || '—'],
+        ['Last backup', st.last_backup_at || st.last_backup ? fmtDate(st.last_backup_at || st.last_backup) : 'No backup yet'],
+        ['Next backup', st.next_backup_at || st.next_backup ? fmtDate(st.next_backup_at || st.next_backup) : '—'],
+        ['Provider', st.provider || 'Backend provider (when connected)']
+      ];
+      box.innerHTML = '<div class="table-wrap"><table class="admin-table"><tbody>' +
+        rows.map(function (r) {
+          return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (st.message ? '<p class="small muted">' + esc(st.message) + '</p>' : '');
+    } catch (e) { box.innerHTML = pendingHtml('Automatic backup status'); }
+    gateMutations(document);
+  }
+  $('#backupTrigger').addEventListener('click', async function () {
+    if (!can('backup')) { showMsg($('#backupMsg'), 'err', permNote('backup')); return; }
+    if (!apiHas('triggerBackup')) { showMsg($('#backupMsg'), 'err', pendingMsg('Running a backup')); return; }
+    if (!confirm('Run a backup now?')) return;
+    var btn = this; setBusy(btn, true, 'Backing up…');
+    try {
+      var res = await API.triggerBackup();
+      showMsg($('#backupMsg'), 'ok', (res && res.message) || 'Backup started. Check the status above in a moment.');
+      await renderStatus();
+    } catch (e) { showMsg($('#backupMsg'), 'err', 'Backup failed: ' + errText(e)); }
+    finally { setBusy(btn, false); gateMutations(document); }
+  });
+  $('#backupScheduleSave').addEventListener('click', async function () {
+    if (!can('backup')) { showMsg($('#backupMsg'), 'err', permNote('backup')); return; }
+    var save = apiHas('updateBackupSettings') ? 'updateBackupSettings'
+      : (apiHas('setBackupSchedule') ? 'setBackupSchedule' : null);
+    if (!save) { showMsg($('#backupMsg'), 'err', pendingMsg('Saving the backup schedule')); return; }
+    var btn = this; setBusy(btn, true, 'Saving…');
+    try {
+      await API[save]({ schedule: $('#backupSchedule').value, backup_schedule: $('#backupSchedule').value });
+      showMsg($('#backupMsg'), 'ok', 'Backup schedule saved. Automatic backups run when the backend backup service is connected.');
+      await renderStatus();
+    } catch (e) { showMsg($('#backupMsg'), 'err', 'Save failed: ' + errText(e)); }
+    finally { setBusy(btn, false); gateMutations(document); }
+  });
+  $('#backupExport').addEventListener('click', async function () {
+    if (!can('export')) { showMsg($('#backupMsg'), 'err', permNote('export')); return; }
+    var btn = this; setBusy(btn, true, 'Preparing…');
+    try {
+      await loadLookups();
+      var qRows = asArray(await API.adminExportQuestions()).map(questionToCsvRow);
+      var rRows = asArray(await API.adminExportResults({}));
+      if (!qRows.length && !rRows.length) {
+        showMsg($('#backupMsg'), 'err', 'Nothing to export yet — no questions or results in the database.');
+        return;
+      }
+      if (qRows.length) downloadCsv('online-mcq-test-questions-export.csv', rowsToCsv(qRows, CSV_COLUMNS));
+      if (rRows.length) downloadCsv('online-mcq-test-results-export.csv', rowsToCsv(rRows));
+      showMsg($('#backupMsg'), 'ok', 'Data export downloaded: ' + qRows.length + ' question row(s), ' +
+        rRows.length + ' result row(s). Keep these files private — questions include correct answers.');
+    } catch (e) { showMsg($('#backupMsg'), 'err', 'Export failed: ' + errText(e)); }
+    finally { setBusy(btn, false); gateMutations(document); }
+  });
+  async function renderLogs() {
+    var list = $('#logList');
+    if (!apiHas('listActivityLogs')) { list.innerHTML = pendingHtml('Activity log'); return; }
+    list.innerHTML = '<p class="admin-loading">Loading activity…</p>';
+    var q = $('#logSearch').value.trim();
+    var rows = asArray(await API.listActivityLogs(q ? { search: q } : {}));
+    if (q) {
+      var needle = q.toLowerCase();
+      rows = rows.filter(function (r) {
+        return JSON.stringify(r || {}).toLowerCase().indexOf(needle) >= 0;
+      });
+    }
+    if (!rows.length) {
+      list.innerHTML = emptyHtml('🧾', 'No activity yet',
+        'Admin actions (creating, approving, deleting, role changes…) will be recorded here.');
+      return;
+    }
+    list.innerHTML = '<p class="result-count">' + rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + '</p>' +
+      '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">Who</th><th scope="col">Action</th>' +
+      '<th scope="col">Item</th><th scope="col">Details</th><th scope="col">Time</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var details = r.details || r.meta || r.changes || '';
+        if (details && typeof details === 'object') details = JSON.stringify(details);
+        return '<tr><td><strong>' + esc(r.user_name || r.actor_name || r.email || r.actor_email || personLabel(r)) + '</strong>' +
+          (r.role || r.actor_role ? '<div class="muted small">' + esc(r.role || r.actor_role) + '</div>' : '') +
+          '</td><td>' + esc(r.action || '—') + '</td><td>' +
+          esc([r.entity || r.entity_type || r.resource, r.entity_id || r.resource_id].filter(Boolean).join(' · ') || '—') +
+          '</td><td class="small">' + esc(details || '—') + '</td><td>' + esc(fmtDate(r.created_at)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  $('#logApply').addEventListener('click', function () {
+    renderLogs().catch(function (e) { showMsg($('#logMsg'), 'err', 'Could not load activity: ' + errText(e)); });
+  });
+  $('#logSearch').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); $('#logApply').click(); }
+  });
+  await renderStatus();
+  await renderLogs();
+};
+
+/* ---------- Roles & permissions ---------- */
+SECTION_LOADERS.roles = async function () {
+  var body = $('#rolesBody');
+  var matrix = [
+    ['View panel, lists, results, reports, feedback, logs', 1, 1, 1, 0],
+    ['Create / edit / delete levels, subjects, chapters, topics, questions, quizzes', 1, 1, 0, 0],
+    ['Question approval (approve / reject / publish)', 1, 1, 0, 0],
+    ['Resolve / dismiss question reports', 1, 1, 0, 0],
+    ['Send announcements', 1, 1, 0, 0],
+    ['Import questions (CSV)', 1, 1, 0, 0],
+    ['Download data export (questions + results)', 1, 1, 0, 0],
+    ['Site settings', 1, 0, 0, 0],
+    ['Backup schedule + run backup', 1, 0, 0, 0],
+    ['Change user roles / activate-deactivate accounts', 1, 0, 0, 0],
+    ['Take quizzes as a student', 1, 1, 1, 1]
+  ];
+  function cell(v) { return v ? '<span aria-label="allowed">✅</span>' : '<span aria-label="not allowed">—</span>'; }
+  body.innerHTML =
+    '<div class="card"><h3>Your role</h3>' + roleBannerHtml() +
+    '<p class="small muted">Signed in as <strong>' + esc((state.profile && (state.profile.email || state.profile.full_name)) || '—') +
+    '</strong> · role: <strong>' + esc(roleLabel(currentRole())) + '</strong>' +
+    (currentRole() === 'admin' ? ' (legacy role, treated as super_admin until the backend assigns a new role)' : '') +
+    '. Role changes are made by a super admin in <strong>Users &amp; Roles</strong>. ' +
+    'These rules are also enforced by the backend — hiding a button here is never the only protection.</p></div>' +
+    '<div class="card"><h3>Permission matrix</h3>' +
+    '<div class="table-wrap"><table class="admin-table"><thead><tr><th scope="col">What they can do</th>' +
+    '<th scope="col">Super admin</th><th scope="col">Editor</th><th scope="col">Viewer</th><th scope="col">Student</th></tr></thead><tbody>' +
+    matrix.map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td>' + cell(r[1]) + '</td><td>' + cell(r[2]) +
+        '</td><td>' + cell(r[3]) + '</td><td>' + cell(r[4]) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' +
+    '<p class="small muted">If an account role is missing or not recognised, the panel stays read-only in a pending state — no powers are granted until a super admin sets viewer, editor or super_admin.</p></div>';
+};
+
 /* ---------- Settings ---------- */
 SECTION_LOADERS.settings = async function () {
   var body = $('#settingsBody');
   body.innerHTML =
     '<div class="card"><h3>Site settings</h3><div id="settingsMsg" class="msg" role="alert"></div>' +
+    (can('settings') ? '' : '<div class="warn-box" role="note">' + esc(permNote('settings')) + '</div>') +
     '<form id="settingsForm" novalidate>' +
     '<div class="field"><label for="setSiteName">Site name</label>' +
     '<input id="setSiteName" type="text" placeholder="Online MCQ Test" aria-label="Site name"></div>' +
@@ -1632,6 +2275,15 @@ SECTION_LOADERS.settings = async function () {
 
 /* ---------- init ---------- */
 document.addEventListener('DOMContentLoaded', function () {
+  document.addEventListener('submit', guardMutationSubmit, true);
+  var panel = $('#panelView');
+  if (panel && window.MutationObserver) {
+    var gating = false;
+    new MutationObserver(function () {
+      if (gating) return; gating = true;
+      requestAnimationFrame(function () { gateMutations(document); gating = false; });
+    }).observe(panel, { childList: true, subtree: true });
+  }
   initChrome();
   initAuth();
   initTabs();

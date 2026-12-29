@@ -110,7 +110,7 @@
           var desc = level.description || level.subtitle || "";
           return '<a class="card level-card" href="#" data-daily-level="' + esc(level.id) +
             '" style="--c:' + colours[i % colours.length] + '" aria-label="Start today\'s daily quiz for ' + esc(name) + '">' +
-            '<div class="level-ic">' + (level.icon || icons[i % icons.length]) + "</div>" +
+            '<div class="level-ic">' + esc(level.icon || icons[i % icons.length]) + "</div>" +
             "<h3>" + esc(name) + "</h3>" + (desc ? "<p>" + esc(desc) + "</p>" : "") +
             '<span class="more">Start today\'s quiz →</span></a>';
         }).join("");
@@ -144,8 +144,20 @@
     var filtersBar = practiceGrid.closest("section").querySelector(".filters");
     var state = { levelId: "", difficulty: "All", subjectId: "", curriculumId: "", quizType: "", search: "" };
     var favouriteIds = {};
+    var bookmarkIds = {};
     var me = null;
     var loadSeq = 0;
+    function practiceStatus(text, isError) {
+      var el = document.getElementById("practiceStatus");
+      if (!el) {
+        el = document.createElement("p");
+        el.id = "practiceStatus";
+        el.setAttribute("aria-live", "polite");
+        practiceGrid.parentNode.insertBefore(el, practiceGrid);
+      }
+      el.className = isError ? "omt-error" : "msg ok";
+      el.textContent = text;
+    }
 
     /* difficulty chips: Beginner / Easy / Medium / Advanced / Expert */
     Array.prototype.forEach.call(filtersBar.querySelectorAll("[data-pdiff]"), function (chip) { chip.remove(); });
@@ -207,6 +219,7 @@
 
     function quizCard(q) {
       var fav = !!favouriteIds[q.id];
+      var bookmarked = !!bookmarkIds[q.id];
       var facts = [];
       if (q.total_questions != null) facts.push("❓ " + q.total_questions + " questions");
       if (q.duration_minutes != null) facts.push("⏱️ " + q.duration_minutes + " min");
@@ -217,7 +230,11 @@
         (q.subject_name ? '<span class="badge b-soon">' + esc(q.subject_name) + "</span>" : "") + "</div>" +
         '<button type="button" class="fav-btn' + (fav ? " on" : "") + '" data-fav="' + esc(q.id) +
         '" aria-pressed="' + fav + '" aria-label="' + (fav ? "Remove from favourites" : "Save to favourites") +
-        '" title="' + (fav ? "Remove from favourites" : "Save to favourites") + '">' + (fav ? "♥" : "♡") + "</button></div>" +
+        '" title="' + (fav ? "Remove from favourites" : "Save to favourites") + '">' + (fav ? "♥" : "♡") + "</button>" +
+        '<button type="button" class="fav-btn bookmark-btn' + (bookmarked ? " on" : "") + '" data-bookmark="' + esc(q.id) +
+        '" aria-pressed="' + bookmarked + '" aria-label="' +
+        (bookmarked ? "Remove bookmark from " : "Bookmark ") + esc(q.title || "this quiz") +
+        '" title="' + (bookmarked ? "Remove bookmark" : "Bookmark this quiz") + '">🔖</button></div>' +
         "<h3>" + esc(q.title || "Quiz") + "</h3>" +
         (q.description ? "<p>" + esc(q.description) + "</p>" : "") +
         (facts.length ? '<div class="quiz-facts">' + facts.map(function (f) {
@@ -256,6 +273,9 @@
         Array.prototype.forEach.call(practiceGrid.querySelectorAll("[data-fav]"), function (btn) {
           btn.addEventListener("click", function () { toggleFav(btn); });
         });
+        Array.prototype.forEach.call(practiceGrid.querySelectorAll("[data-bookmark]"), function (btn) {
+          btn.addEventListener("click", function () { toggleBookmark(btn); });
+        });
       }, function (err) {
         if (seq !== loadSeq) return;
         practiceGrid.innerHTML = "";
@@ -282,6 +302,32 @@
         }, function (err) {
           btn.disabled = false;
           btn.title = "Could not save: " + ((err && err.message) || err);
+          practiceStatus("⚠️ Could not save favourite: " + ((err && err.message) || err), true);
+        });
+      };
+      if (me) go();
+      else requireLogin("/practice-tests").then(function (user) { if (user) { me = user; go(); } },
+        function () { location.href = "/login"; });
+    }
+
+    function toggleBookmark(btn) {
+      var quizId = btn.dataset.bookmark;
+      var go = function () {
+        var wasOn = !!bookmarkIds[quizId];
+        btn.disabled = true;
+        var call = wasOn ? API.unbookmarkQuiz(quizId) : API.bookmarkQuiz(quizId);
+        call.then(function () {
+          btn.disabled = false;
+          if (wasOn) delete bookmarkIds[quizId]; else bookmarkIds[quizId] = true;
+          btn.classList.toggle("on", !wasOn);
+          btn.setAttribute("aria-pressed", !wasOn ? "true" : "false");
+          btn.title = !wasOn ? "Remove bookmark" : "Bookmark this quiz";
+          practiceStatus(!wasOn
+            ? "🔖 Quiz bookmarked — find it in Saved on your dashboard."
+            : "Bookmark removed.", false);
+        }, function (err) {
+          btn.disabled = false;
+          practiceStatus("⚠️ Could not update bookmark: " + ((err && err.message) || err), true);
         });
       };
       if (me) go();
@@ -291,7 +337,8 @@
 
     Promise.all([
       settle(API.listLevels()), settle(API.listSubjects()), settle(API.listCurricula()),
-      settle(API.me()), settle(API.listFavourites()), settle(API.listQuizzes({}))
+      settle(API.me()), settle(API.listFavourites()), settle(API.listQuizzes({})),
+      settle(API.listBookmarks ? API.listBookmarks() : Promise.resolve([]))
     ]).then(function (r) {
       if (r[0].ok && Array.isArray(r[0].value)) {
         pLevel.innerHTML = '<option value="">All levels</option>' + r[0].value.map(function (l) {
@@ -303,6 +350,9 @@
       me = r[3].ok ? r[3].value : null;
       if (r[4].ok && Array.isArray(r[4].value)) {
         r[4].value.forEach(function (q) { favouriteIds[q.id || q.quiz_id] = true; });
+      }
+      if (r[6] && r[6].ok && Array.isArray(r[6].value)) {
+        r[6].value.forEach(function (q) { bookmarkIds[q.id || q.quiz_id] = true; });
       }
       /* quiz-type options from the real published quizzes */
       if (r[5].ok && Array.isArray(r[5].value)) {
@@ -334,7 +384,8 @@
   }
 
   function initQuizIntro(quizId) {
-    Promise.all([settle(API.getQuiz(quizId)), settle(API.me()), settle(API.listFavourites())])
+    Promise.all([settle(API.getQuiz(quizId)), settle(API.me()), settle(API.listFavourites()),
+                 settle(API.listBookmarks ? API.listBookmarks() : Promise.resolve([]))])
       .then(function (r) {
         if (!r[0].ok || !r[0].value) {
           var sub0 = document.getElementById("quizSub");
@@ -346,6 +397,8 @@
         var me = r[1].ok ? r[1].value : null;
         var isFav = r[2].ok && Array.isArray(r[2].value) &&
           r[2].value.some(function (q) { return String(q.id || q.quiz_id) === String(quizId); });
+        var isBookmarked = r[3] && r[3].ok && Array.isArray(r[3].value) &&
+          r[3].value.some(function (q) { return String(q.id || q.quiz_id) === String(quizId); });
 
         quizTitle.textContent = quiz.title || "Quiz";
         var crumb = document.getElementById("crumbTitle");
@@ -415,6 +468,36 @@
                     function () { location.href = "/login"; });
           });
           startBtn.insertAdjacentElement("afterend", favBtn);
+          var bookmarkBtn = document.createElement("button");
+          bookmarkBtn.type = "button";
+          bookmarkBtn.className = "btn btn-ghost";
+          bookmarkBtn.style.marginLeft = "8px";
+          bookmarkBtn.setAttribute("aria-pressed", isBookmarked ? "true" : "false");
+          bookmarkBtn.setAttribute("aria-label",
+            (isBookmarked ? "Remove bookmark from " : "Bookmark ") + (quiz.title || "this quiz"));
+          bookmarkBtn.textContent = isBookmarked ? "🔖 Bookmarked" : "🔖 Bookmark";
+          bookmarkBtn.addEventListener("click", function () {
+            var go = function () {
+              var wasOn = isBookmarked;
+              bookmarkBtn.disabled = true;
+              (wasOn ? API.unbookmarkQuiz(quizId) : API.bookmarkQuiz(quizId)).then(function () {
+                bookmarkBtn.disabled = false;
+                isBookmarked = !wasOn;
+                bookmarkBtn.textContent = isBookmarked ? "🔖 Bookmarked" : "🔖 Bookmark";
+                bookmarkBtn.setAttribute("aria-pressed", isBookmarked ? "true" : "false");
+                bookmarkBtn.setAttribute("aria-label",
+                  (isBookmarked ? "Remove bookmark from " : "Bookmark ") + (quiz.title || "this quiz"));
+              }, function (err) {
+                bookmarkBtn.disabled = false;
+                bookmarkBtn.textContent = "⚠️ " + ((err && err.message) || err);
+              });
+            };
+            if (me) go();
+            else requireLogin("/quiz?quiz=" + encodeURIComponent(quizId))
+              .then(function (user) { if (user) { me = user; go(); } },
+                    function () { location.href = "/login"; });
+          });
+          favBtn.insertAdjacentElement("afterend", bookmarkBtn);
         }
       });
   }

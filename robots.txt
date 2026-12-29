@@ -5,4 +5,8 @@ Disallow: /dashboard
 Disallow: /login
 Disallow: /register
 Disallow: /play
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /profile
 Sitemap: https://onlinemcqtestapp.vercel.app/sitemap.xml

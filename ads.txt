@@ -1,0 +1,6 @@
+# Online MCQ Test — ads.txt
+# Advertisements are not yet active on this website.
+# When Google AdSense is approved, replace this placeholder with
+# the single publisher line Google provides, in this format:
+# (the google.com publisher line AdSense shows in your account)
+# Do not invent a publisher ID.

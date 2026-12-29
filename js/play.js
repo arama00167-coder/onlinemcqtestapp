@@ -63,6 +63,7 @@
   var submitting = false;
   var finished = false;
   var resumed = false;
+  var favQuestionIds = {};   // question_id -> true (from API, result review)
 
   /* ---------------- small helpers ---------------- */
   function fmtTime(sec) {
@@ -80,6 +81,10 @@
   function typeLabel(t) {
     return { mcq: "Multiple choice", true_false: "True / False", fill_blank: "Fill in the blank",
       matching: "Matching", one_word: "One word answer", picture: "Picture question" }[t] || t || "Question";
+  }
+  function safeImageUrl(v) {
+    var s = String(v || "");
+    return (/^https?:\/\//i.test(s) || /^data:image\//i.test(s) || /^\/(?!\/)/.test(s)) ? s : "";
   }
   function diffBadge(d) {
     if (!d) return "";
@@ -300,7 +305,7 @@
       (q.marks != null ? '<span class="badge b-soon">' + esc(q.marks) + " mark" + (Number(q.marks) === 1 ? "" : "s") + "</span>" : "") +
       (marked[q.id] ? '<span class="badge b-medium">★ Marked for review</span>' : "") + "</div>" +
       '<h2 class="q-stem">' + esc(q.stem) + "</h2>" +
-      (q.image_url ? '<img class="q-image" src="' + esc(q.image_url) + '" alt="Question image" loading="lazy">' : "") +
+      (safeImageUrl(q.image_url) ? '<img class="q-image" src="' + esc(safeImageUrl(q.image_url)) + '" alt="Question image" loading="lazy">' : "") +
       body + "</article>";
 
     Array.prototype.forEach.call(area.querySelectorAll("[data-opt]"), function (b) {
@@ -488,11 +493,43 @@
         (r.marks != null ? '<span class="badge b-soon">' + esc(r.marks_awarded != null ? r.marks_awarded : (right ? r.marks : 0)) +
           " / " + esc(r.marks) + " marks</span>" : "") + "</div>" +
         '<h3 class="q-stem">' + esc(r.stem) + "</h3>" +
-        (r.image_url ? '<img class="q-image" src="' + esc(r.image_url) + '" alt="Question image" loading="lazy">' : "") +
+        (safeImageUrl(r.image_url) ? '<img class="q-image" src="' + esc(safeImageUrl(r.image_url)) + '" alt="Question image" loading="lazy">' : "") +
         optsHtml +
         '<p class="review-line"><span class="lbl">Your answer:</span> ' + esc(answerText(r, r.student_answer)) + "</p>" +
         '<p class="review-line"><span class="lbl">Correct answer:</span> ' + esc(answerText(r, r.correct_answer)) + "</p>" +
         (r.explanation ? '<div class="explain"><strong>Explanation:</strong> ' + esc(r.explanation) + "</div>" : "") +
+        (r.question_id
+          ? '<div class="review-actions no-print">' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-fav-question="' + i +
+              '" aria-pressed="' + !!favQuestionIds[r.question_id] + '" aria-label="' +
+              (favQuestionIds[r.question_id] ? "Remove question " : "Save question ") + (i + 1) +
+              (favQuestionIds[r.question_id] ? " from favourite questions" : " as a favourite question") + '">' +
+              (favQuestionIds[r.question_id] ? "♥ Favourite question" : "♡ Favourite question") + "</button>" +
+            '<button type="button" class="btn btn-ghost btn-sm" data-report-question="' + i +
+              '" aria-expanded="false" aria-controls="reportForm-' + i + '" aria-label="Report question ' +
+              (i + 1) + ' as incorrect">🚩 Report incorrect question</button>' +
+            "</div>" +
+            '<div class="report-form no-print" id="reportForm-' + i + '" hidden>' +
+              '<label for="reportReason-' + i + '">What is wrong with this question?</label>' +
+              '<select id="reportReason-' + i + '">' +
+                '<option value="">— Choose a reason —</option>' +
+                '<option value="wrong_answer">The correct answer is wrong</option>' +
+                '<option value="wrong_explanation">The explanation is wrong</option>' +
+                '<option value="typo">Spelling / typing mistake</option>' +
+                '<option value="unclear">Question or options are unclear</option>' +
+                '<option value="outdated">Information is outdated</option>' +
+                '<option value="other">Something else</option>' +
+              "</select>" +
+              '<label for="reportDetails-' + i + '">Details (optional)</label>' +
+              '<textarea id="reportDetails-' + i + '" rows="3" maxlength="1000" ' +
+                'placeholder="Tell us what should be corrected…"></textarea>' +
+              '<div class="omt-actions" style="margin-top:10px">' +
+                '<button type="button" class="btn btn-pri btn-sm" data-report-submit="' + i + '">Send report</button>' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-report-cancel="' + i + '">Cancel</button>' +
+              "</div>" +
+              '<p class="msg" data-report-msg="' + i + '" aria-live="polite"></p>' +
+            "</div>"
+          : "") +
         "</article>";
     }).join("");
   }
@@ -507,7 +544,16 @@
       return '<div class="card stat"><span>' + esc(label) + "</span><b>" + esc(value) + "</b>" +
         (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div>";
     };
+    var studentName = (profile && (profile.full_name || profile.email)) || "";
+    var resultDate = new Date().toLocaleDateString(undefined,
+      { day: "numeric", month: "long", year: "numeric" });
     root.innerHTML =
+      '<div class="print-only print-head">' +
+        "<h1>Online MCQ Test</h1>" +
+        "<p><strong>Quiz:</strong> " + esc(res.quiz_title || (quiz && quiz.title) || "Quiz Result") + "</p>" +
+        (studentName ? "<p><strong>Student:</strong> " + esc(studentName) + "</p>" : "") +
+        "<p><strong>Date:</strong> " + esc(resultDate) + "</p>" +
+      "</div>" +
       '<div class="card result-hero">' +
         '<span class="badge ' + (passed ? "omt-badge-pass" : "omt-badge-fail") + '" style="font-size:.95rem;padding:7px 18px">' +
           (passed ? "🎉 PASS" : "❌ FAIL") + "</span>" +
@@ -525,15 +571,22 @@
         stat("⏱️ Time taken", fmtDuration(res.time_taken_seconds)) +
         stat("⭐ Points earned", res.points != null ? res.points : 0) +
       "</div>" +
-      '<div class="omt-actions" style="margin:0 0 28px">' +
+      '<div class="omt-actions no-print" style="margin:0 0 8px">' +
         (!isReviewMode || quizId
           ? '<button type="button" class="btn btn-pri" id="retakeBtn">↻ Retake Quiz</button>' : "") +
+        '<button type="button" class="btn btn-ghost" id="printResultBtn" ' +
+          'aria-label="Download or print this result as a PDF">🖨️ Download / Print Result (PDF)</button>' +
         '<a class="btn btn-ghost" href="/practice-tests">Back to Practice Tests</a>' +
         '<a class="btn btn-ghost" href="/dashboard">My Dashboard</a>' +
         '<a class="btn btn-ghost" href="/leaderboard">Leaderboard</a>' +
       "</div>" +
+      '<p class="omt-muted no-print" style="margin:0 0 28px">The print button opens your ' +
+        "browser's print dialog — choose “Save as PDF” there to download this result sheet.</p>" +
       '<h2 style="margin-bottom:18px">📝 Answer review</h2>' +
       reviewHtml(res.review);
+    var printBtn = document.getElementById("printResultBtn");
+    if (printBtn) printBtn.addEventListener("click", function () { window.print(); });
+    wireReviewActions(res.review);
     var rb = document.getElementById("retakeBtn");
     if (rb) rb.addEventListener("click", function () {
       if (isDaily) location.href = "/play?daily=1" +
@@ -541,6 +594,106 @@
       else if (quizId) location.href = "/play?quiz=" + encodeURIComponent(quizId);
       else if (res.quiz_id) location.href = "/play?quiz=" + encodeURIComponent(res.quiz_id);
       else location.reload();
+    });
+  }
+
+  /* Favourite-question toggles + report-incorrect forms on the review. */
+  function wireReviewActions(review) {
+    review = review || [];
+    function paintFav(btn, item, index) {
+      var on = !!favQuestionIds[item.question_id];
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.setAttribute("aria-label", (on ? "Remove question " : "Save question ") + (index + 1) +
+        (on ? " from favourite questions" : " as a favourite question"));
+      btn.textContent = on ? "♥ Favourite question" : "♡ Favourite question";
+      btn.classList.toggle("on", on);
+    }
+    Array.prototype.forEach.call(root.querySelectorAll("[data-fav-question]"), function (btn) {
+      var index = Number(btn.dataset.favQuestion);
+      var item = review[index];
+      if (!item || !item.question_id) return;
+      paintFav(btn, item, index);
+      btn.addEventListener("click", function () {
+        var wasOn = !!favQuestionIds[item.question_id];
+        btn.disabled = true;
+        (wasOn ? API.unfavouriteQuestion(item.question_id)
+               : API.favouriteQuestion(item.question_id)).then(function () {
+          btn.disabled = false;
+          if (wasOn) delete favQuestionIds[item.question_id];
+          else favQuestionIds[item.question_id] = true;
+          paintFav(btn, item, index);
+        }, function (err) {
+          btn.disabled = false;
+          btn.title = "Could not save: " + ((err && err.message) || err);
+          btn.textContent = "⚠️ Could not save — tap to retry";
+        });
+      });
+    });
+    /* Load the student's real favourite questions, then repaint. */
+    if (API.listFavouriteQuestions && review.some(function (r) { return r.question_id; })) {
+      API.listFavouriteQuestions().then(function (rows) {
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+          var id = row && (row.question_id || row.id);
+          if (id) favQuestionIds[id] = true;
+        });
+        Array.prototype.forEach.call(root.querySelectorAll("[data-fav-question]"), function (btn) {
+          var index = Number(btn.dataset.favQuestion);
+          if (review[index]) paintFav(btn, review[index], index);
+        });
+      }, function () { /* endpoint pending: toggles still report honestly on tap */ });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll("[data-report-question]"), function (btn) {
+      var index = Number(btn.dataset.reportQuestion);
+      var form = document.getElementById("reportForm-" + index);
+      if (!form) return;
+      btn.addEventListener("click", function () {
+        var open = form.hidden;
+        form.hidden = !open;
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) {
+          var sel = document.getElementById("reportReason-" + index);
+          if (sel) sel.focus();
+        }
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-report-cancel]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var index = Number(btn.dataset.reportCancel);
+        var form = document.getElementById("reportForm-" + index);
+        if (form) form.hidden = true;
+        var toggle = root.querySelector('[data-report-question="' + index + '"]');
+        if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.focus(); }
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-report-submit]"), function (btn) {
+      var index = Number(btn.dataset.reportSubmit);
+      var item = review[index];
+      btn.addEventListener("click", function () {
+        var reasonEl = document.getElementById("reportReason-" + index);
+        var detailsEl = document.getElementById("reportDetails-" + index);
+        var msg = root.querySelector('[data-report-msg="' + index + '"]');
+        function setMsg(text, ok) {
+          if (msg) { msg.textContent = text; msg.className = "msg " + (ok ? "ok" : "err"); }
+        }
+        if (!item || !item.question_id) return setMsg("This question cannot be reported from here.", false);
+        if (!reasonEl || !reasonEl.value) return setMsg("Please choose a reason first.", false);
+        btn.disabled = true;
+        btn.textContent = "Sending…";
+        API.reportQuestion(item.question_id, reasonEl.value,
+          detailsEl ? detailsEl.value.trim() : "").then(function (res) {
+          btn.textContent = "✓ Report sent";
+          setMsg((res && res.message) ||
+            "✓ Thank you — your report has been sent to the admin for checking.", true);
+          if (reasonEl) reasonEl.disabled = true;
+          if (detailsEl) detailsEl.disabled = true;
+        }, function (err) {
+          btn.disabled = false;
+          btn.textContent = "Send report";
+          setMsg(API.isPendingError && API.isPendingError(err)
+            ? "Backend setup pending — reports will activate once the backend is deployed. Nothing was sent."
+            : "Could not send the report: " + ((err && err.message) || err), false);
+        });
+      });
     });
   }
 

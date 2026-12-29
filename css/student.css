@@ -131,3 +131,105 @@ html[data-theme=dark] .resume-banner{color:#FDE68A}
   .omt-table th,.omt-table td{padding:11px 12px}
 }
 @media(prefers-reduced-motion:reduce){.omt-spinner{animation-duration:2s}.play-timer.low{animation:none}}
+
+/* ---------- bookmarks / favourite questions / report / feedback ---------- */
+.fav-btn{width:44px;height:44px}
+.bookmark-btn:hover{border-color:var(--amber);color:var(--warn)}
+.bookmark-btn.on{color:var(--warn);border-color:var(--amber);background:var(--warn-bg)}
+.quiz-card .card-top .fav-btn{margin-left:6px}
+.review-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.review-actions .btn,.saved-actions .btn,.notif-head .btn{min-height:44px}
+.review-actions .btn[aria-pressed="true"]{color:var(--bad);border-color:var(--bad);background:var(--bad-bg)}
+.report-form{margin-top:14px;padding:18px;border:1.5px dashed var(--line);border-radius:14px;background:var(--surface2)}
+.report-form label{display:block;font-weight:700;margin:12px 0 7px}
+.report-form label:first-child{margin-top:0}
+.report-form select,.report-form textarea,
+.dash-section .field input,.dash-section .field select,.dash-section .field textarea{
+  width:100%;padding:13px 15px;border:2px solid var(--line);border-radius:12px;
+  font:inherit;background:var(--surface);color:var(--ink)}
+.report-form textarea,.dash-section .field textarea{resize:vertical;min-height:96px}
+.report-form select:focus,.report-form textarea:focus,
+.dash-section .field input:focus,.dash-section .field select:focus,
+.dash-section .field textarea:focus{
+  border-color:var(--pri);outline:none;
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--pri) 16%,transparent)}
+.saved-actions{display:inline-flex;flex-wrap:wrap;gap:7px;align-items:center}
+.msg{font-weight:700}
+.msg.ok{color:var(--ok)}
+.msg.err{color:var(--bad)}
+
+/* ---------- subject report ---------- */
+.report-row{padding:11px 0;border-bottom:1px dashed var(--line)}
+.report-row:last-child{border-bottom:0}
+.report-row-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.report-bar{height:12px;border-radius:999px;background:var(--surface2);overflow:hidden;border:1px solid var(--line)}
+.report-bar i{display:block;height:100%;border-radius:999px;background:var(--grad)}
+
+/* ---------- notifications bell ---------- */
+.notif-wrap{position:relative;display:inline-flex}
+.notif-btn{position:relative;min-width:44px;min-height:44px}
+.notif-badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;
+  border-radius:999px;background:var(--bad);color:#fff;font-size:.75rem;font-weight:800;
+  display:grid;place-items:center;border:2px solid var(--surface)}
+.notif-badge[hidden]{display:none}
+.notif-panel{position:absolute;right:0;top:calc(100% + 12px);z-index:130;
+  width:min(370px,92vw);background:var(--surface);color:var(--ink);
+  border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:16px}
+.notif-panel[hidden]{display:none}
+.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.notif-head strong{font-size:1.05rem}
+.notif-list{max-height:min(58vh,480px);overflow:auto}
+.notif-empty{text-align:center;color:var(--muted);padding:26px 14px;line-height:1.55}
+.notif-empty span{display:block;font-size:1.7rem;margin-bottom:6px}
+.notif-item{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;
+  padding:13px 10px;border-bottom:1px dashed var(--line);border-radius:10px}
+.notif-item:last-child{border-bottom:0}
+.notif-item.unread{background:color-mix(in srgb,var(--pri) 8%,var(--surface));
+  box-shadow:inset 4px 0 0 var(--pri)}
+.notif-text{min-width:0}
+.notif-text p{margin:4px 0;color:var(--muted);overflow-wrap:anywhere}
+.notif-text a{color:var(--pri);overflow-wrap:anywhere}
+.notif-date{display:block;color:var(--muted);font-size:.82rem;font-weight:700;margin-top:4px}
+.notif-read{flex:none}
+
+/* visible keyboard focus on interactive student controls */
+.fav-btn:focus-visible,.qnav-btn:focus-visible,.opt-btn:focus-visible,
+.review-actions .btn:focus-visible,.saved-actions .btn:focus-visible,
+.notif-btn:focus-visible,.notif-panel .btn:focus-visible,
+.report-form .btn:focus-visible,.dash-section .btn:focus-visible{
+  outline:3px solid var(--cyan);outline-offset:2px}
+
+@media(max-width:560px){
+  .notif-panel{position:fixed;left:12px;right:12px;top:70px;width:auto}
+  .review-actions .btn{flex:1 1 auto}
+  .saved-actions{width:100%}
+  .saved-actions .btn{flex:1 1 auto}
+}
+
+/* ---------- result print / PDF sheet ---------- */
+.print-only{display:none}
+@media print{
+  @page{margin:16mm 14mm}
+  html,body{background:#fff!important;color:#111!important}
+  header,footer,.page-hero,.no-print,.notif-wrap,.modal-backdrop,
+  .play-topbar,.play-nav,.qnav-card,.progress-track,.resume-banner{display:none!important}
+  section{padding:0!important}
+  .wrap{max-width:none!important;padding:0!important}
+  .print-only{display:block}
+  .print-head{border-bottom:3px solid #312E81;padding-bottom:12px;margin-bottom:20px}
+  .print-head h1{font-size:1.7rem;margin:0 0 8px;color:#312E81}
+  .print-head p{margin:3px 0}
+  .card{box-shadow:none!important;border:1px solid #D6D9E4!important;
+    background:#fff!important;color:#111!important;break-inside:avoid}
+  .result-hero{background:#fff!important;color:#111!important;border:2px solid #312E81!important}
+  .result-hero p{color:#333!important}
+  .result-hero .pct{color:#312E81}
+  .result-grid{grid-template-columns:repeat(4,1fr)}
+  .review-item{break-inside:avoid;margin-bottom:12px}
+  .review-opt.correct{background:#E7F6EC!important;border-color:#16A34A!important}
+  .review-opt.yours-wrong{background:#FDECEC!important;border-color:#DC2626!important}
+  .explain{background:#F3F4FA!important;color:#222!important}
+  .badge{border:1px solid #B9BED6}
+  a{color:#111!important;text-decoration:none!important}
+  img{max-height:260px}
+}
