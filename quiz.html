@@ -1,35 +1,45 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quiz — Online MCQ Test</title><meta name="description" content="Quiz introduction page on Online MCQ Test. The real quiz system arrives in Stage 2.">
-<link rel="canonical" href="https://onlinemcqtestapp.vercel.app/quiz.html">
-<meta property="og:title" content="Quiz — Online MCQ Test"><meta property="og:description" content="Quiz introduction page on Online MCQ Test. The real quiz system arrives in Stage 2.">
-<meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='15' fill='%236366F1'/%3E%3Cellipse cx='24' cy='24' rx='22' ry='9' fill='none' stroke='%23F59E0B' stroke-width='3' transform='rotate(-22 24 24)'/%3E%3C/svg%3E">
+<title>Quiz — Online MCQ Test</title><meta name="description" content="Quiz introduction page on Online MCQ Test. Questions are added by the admin panel and appear once published.">
+<meta name="robots" content="noindex,nofollow">
+<link rel="canonical" href="https://onlinemcqtestapp.vercel.app/quiz">
+<!-- Google Search Console: paste the verification value into GOOGLE_SITE_VERIFICATION in build_quizsphere_site.py (see SEO checklist). -->
+<meta property="og:title" content="Quiz — Online MCQ Test"><meta property="og:description" content="Quiz introduction page on Online MCQ Test. Questions are added by the admin panel and appear once published.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://onlinemcqtestapp.vercel.app/quiz">
+<meta property="og:site_name" content="Online MCQ Test"><meta property="og:locale" content="en_PK">
+<meta property="og:image" content="https://onlinemcqtestapp.vercel.app/online-mcq-test-social-card.svg"><meta property="og:image:alt" content="Online MCQ Test by Edge Vision Institute — quizzes for every education level">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Quiz — Online MCQ Test">
+<meta name="twitter:description" content="Quiz introduction page on Online MCQ Test. Questions are added by the admin panel and appear once published."><meta name="twitter:image" content="https://onlinemcqtestapp.vercel.app/online-mcq-test-social-card.svg">
+<link rel="icon" type="image/jpeg" href="data:image/jpeg;base64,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">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/css/student.css">
+
+<!-- Google Analytics 4: paste the Measurement ID into GA4_MEASUREMENT_ID in build_quizsphere_site.py (see SEO checklist). Nothing loads until then. -->
 <script>try{var t=localStorage.getItem('omt_theme');if(t)document.documentElement.dataset.theme=t}catch(x){}</script>
 </head><body><header><div class="wrap nav">
-<a class="logo" href="index.html" aria-label="Online MCQ Test home"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06B6D4"/><stop offset=".55" stop-color="#6366F1"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs><circle cx="24" cy="24" r="14" fill="url(#lg)"/><ellipse cx="24" cy="24" rx="22" ry="9" fill="none" stroke="#F59E0B" stroke-width="2.6" transform="rotate(-22 24 24)"/><text x="24" y="30" text-anchor="middle" font-size="16" font-weight="800" fill="#fff" font-family="inherit">✓</text></svg><span>Online <b>MCQ Test</b></span></a>
+<a class="logo" href="/" aria-label="Online MCQ Test home"><span class="evi-badge"><img src="data:image/jpeg;base64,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" alt="Edge Vision Institute logo" width="42" height="42" decoding="async"></span><span>Online <b>MCQ Test</b></span></a>
 <nav class="menu" id="menu" aria-label="Main menu">
-<a href="index.html">Home</a>
+<a href="/">Home</a>
 <div class="drop"><button type="button" aria-haspopup="true">Education Levels ▾</button>
-<div class="drop-menu"><a href="beginner.html"><span class="ic">🌱</span><span>Beginner Learning<small>Start from zero, step by step</small></span></a><a href="school.html"><span class="ic">🏫</span><span>School<small>Nursery to Class 10</small></span></a><a href="college.html"><span class="ic">🎓</span><span>College<small>1st Year, 2nd Year &amp; A-Levels</small></span></a><a href="university.html"><span class="ic">🏛️</span><span>University<small>ADP, BS, BBA, MA &amp; MSc</small></span></a><a href="competitive-exams.html"><span class="ic">🏆</span><span>Competitive Exams<small>MDCAT, ECAT, NTS, CSS &amp; PMS</small></span></a></div></div>
-<a href="subjects.html">Subjects</a>
-<a href="daily-quiz.html">Daily Quiz</a>
-<a href="practice-tests.html">Practice Tests</a>
-<a href="about.html">About</a>
-<a href="contact.html">Contact</a>
+<div class="drop-menu"><a href="/beginner"><span class="ic">🌱</span><span>Beginner Learning<small>Start from zero, step by step</small></span></a><a href="/school"><span class="ic">🏫</span><span>School<small>Nursery to Class 10</small></span></a><a href="/college"><span class="ic">🎓</span><span>College<small>1st Year, 2nd Year &amp; A-Levels</small></span></a><a href="/university"><span class="ic">🏛️</span><span>University<small>ADP, BS, BBA, MA &amp; MSc</small></span></a><a href="/competitive-exams"><span class="ic">🏆</span><span>Competitive Exams<small>MDCAT, ECAT, NTS, CSS &amp; PMS</small></span></a></div></div>
+<a href="/subjects">Subjects</a>
+<a href="/daily-quiz">Daily Quiz</a>
+<a href="/practice-tests">Practice Tests</a>
+<a href="/leaderboard">Leaderboard</a>
+<a href="/about">About</a>
+<a href="/contact">Contact</a>
 </nav>
 <div class="actions">
 <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch light / dark mode">🌙</button>
-<a class="btn btn-ghost btn-sm" href="login.html">Login</a>
-<a class="btn btn-pri btn-sm" href="register.html">Register Free</a>
+<a class="btn btn-ghost btn-sm" href="/login">Login</a>
+<a class="btn btn-pri btn-sm" href="/register">Register Free</a>
 <button class="icon-btn burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
 </div></div></header>
 <div class="page-hero"><div class="wrap">
-<div class="crumbs"><a href="index.html">Home</a> › <a href="practice-tests.html">Quizzes</a> › <span id="crumbTitle">Quiz</span></div>
+<div class="crumbs"><a href="/">Home</a> › <a href="/practice-tests">Quizzes</a> › <span id="crumbTitle">Quiz</span></div>
 <h1 id="quizTitle">Quiz</h1>
 <p class="lead" id="quizSub">Quiz introduction</p>
 </div></div>
@@ -37,7 +47,7 @@
 <div class="grid g3" style="margin-bottom:24px">
 <div class="card stat"><span>🎓 Level</span><b id="metaLevel" style="font-size:1.25rem">—</b></div>
 <div class="card stat"><span>📊 Difficulty</span><b id="metaDiff" style="font-size:1.25rem">—</b></div>
-<div class="card stat"><span>❓ Questions</span><b style="font-size:1.25rem">Stage 2</b></div>
+<div class="card stat"><span>❓ Questions</span><b id="metaCount" style="font-size:1.25rem">Set by admin</b></div>
 </div>
 <div class="card">
 <h3>Before you start</h3>
@@ -45,19 +55,26 @@
 <li>Read each question carefully before choosing an answer.</li>
 <li>Your result and explanation review will appear at the end of the quiz.</li>
 <li>Progress will be saved to your student dashboard.</li></ul>
-<div class="note">ℹ️ <strong>Coming in Stage 2:</strong> the real quiz player, question bank and results will be added here. No dummy MCQs have been added in Stage 1.</div>
-<button class="btn btn-pri" type="button" disabled style="opacity:.55;cursor:not-allowed">Start Quiz — Coming in Stage 2</button>
-<a class="btn btn-ghost" href="practice-tests.html" style="margin-left:8px">Back to Practice Tests</a>
+<div class="note" id="quizNote">ℹ️ Questions are added by the admin panel — this quiz becomes playable once it is published and the backend is deployed. No dummy MCQs are shown.</div>
+<button class="btn btn-pri" id="startQuizBtn" type="button" disabled style="opacity:.55;cursor:not-allowed">Start Quiz</button>
+<a class="btn btn-ghost" href="/practice-tests" style="margin-left:8px">Back to Practice Tests</a>
 </div></div></section><footer><div class="wrap">
 <div class="foot-grid">
-<div><a class="logo" href="index.html" style="color:#fff"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06B6D4"/><stop offset=".55" stop-color="#6366F1"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs><circle cx="24" cy="24" r="14" fill="url(#lg)"/><ellipse cx="24" cy="24" rx="22" ry="9" fill="none" stroke="#F59E0B" stroke-width="2.6" transform="rotate(-22 24 24)"/><text x="24" y="30" text-anchor="middle" font-size="16" font-weight="800" fill="#fff" font-family="inherit">✓</text></svg><span>Online <b>MCQ Test</b></span></a>
+<div><a class="logo" href="/" style="color:#fff"><span class="evi-badge"><img src="data:image/jpeg;base64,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" alt="Edge Vision Institute logo" width="42" height="42" decoding="async"></span><span>Online <b>MCQ Test</b></span></a>
 <p>One place to learn and practise — from a child's first letters to university semesters and competitive exams.</p></div>
-<div><h4>Education Levels</h4><a href="beginner.html">Beginner Learning</a><a href="school.html">School</a><a href="college.html">College</a><a href="university.html">University</a><a href="competitive-exams.html">Competitive Exams</a></div>
-<div><h4>Practice</h4><a href="subjects.html">All Subjects</a><a href="search.html">Search Quizzes</a>
-<a href="daily-quiz.html">Daily Quiz</a><a href="practice-tests.html">Practice Tests</a></div>
-<div><h4>Online MCQ Test</h4><a href="about.html">About Us</a><a href="contact.html">Contact Us</a>
-<a href="login.html">Student Login</a><a href="register.html">Create Account</a><a href="dashboard.html">Student Dashboard</a></div>
+<div><h4>Education Levels</h4><a href="/beginner">Beginner Learning</a><a href="/school">School</a><a href="/college">College</a><a href="/university">University</a><a href="/competitive-exams">Competitive Exams</a></div>
+<div><h4>Practice</h4><a href="/subjects">All Subjects</a><a href="/search">Search Quizzes</a>
+<a href="/daily-quiz">Daily Quiz</a><a href="/practice-tests">Practice Tests</a>
+<a href="/leaderboard">Leaderboard</a></div>
+<div><h4>Online MCQ Test</h4><a href="/about">About Us</a><a href="/contact">Contact Us</a>
+<a href="/login">Student Login</a><a href="/register">Create Account</a><a href="/dashboard">Student Dashboard</a>
+<a href="/admin">Admin Panel</a></div>
 </div>
+<p style="margin:0 0 8px">A project of <a href="https://edgevisioninstitute.vercel.app" style="display:inline;font-weight:700">Edge Vision Institute</a> — Computer College &amp; Academy, Lahore.</p>
 <div class="foot-bottom">© <span id="year">2026</span> Online MCQ Test — Learn. Practise. Succeed.</div>
 </div></footer>
-<script src="catalogue.js"></script><script src="app.js"></script></body></html>
+<script defer src="catalogue.js"></script><script defer src="app.js"></script>
+<script defer src="config.js"></script><script defer src="js/api.js"></script>
+<script defer src="js/auth.js"></script><script defer src="js/dashboard.js"></script>
+<script defer src="js/daily-practice.js"></script><script defer src="js/search-db.js"></script>
+</body></html>

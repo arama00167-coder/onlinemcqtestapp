@@ -105,7 +105,7 @@ $$('.toggle-pass').forEach(function(b){b.addEventListener('click',function(){
 function showMsg(id,text,ok){var m=document.getElementById(id);if(!m)return;
   m.textContent=text;m.className='msg '+(ok?'ok':'err');}
 function validEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)}
-/* register (browser-local preview only) */
+/* register fallback (js/auth.js normally intercepts first) */
 var reg=$('#registerForm');
 if(reg)reg.addEventListener('submit',function(ev){ev.preventDefault();
   var name=$('#rgName').value.trim(),email=$('#rgEmail').value.trim(),
@@ -114,24 +114,21 @@ if(reg)reg.addEventListener('submit',function(ev){ev.preventDefault();
   if(!validEmail(email))return showMsg('regMsg','Please enter a valid email address.',false);
   if(!level)return showMsg('regMsg','Please select your education level.',false);
   if(pass.length<6)return showMsg('regMsg','Password must be at least 6 characters.',false);
-  try{localStorage.setItem('omt_student',JSON.stringify({name:name,level:level}))}catch(e){}
-  showMsg('regMsg','✓ Preview account created for '+name+'. Opening your dashboard…',true);
-  setTimeout(function(){location.href='dashboard.html'},900);});
-/* login (preview only) */
+  showMsg('regMsg','Student accounts are not connected yet — backend setup is pending. No account was created.',false);});
+/* login fallback (js/auth.js normally intercepts first) */
 var login=$('#loginForm');
 if(login)login.addEventListener('submit',function(ev){ev.preventDefault();
   var email=$('#liEmail').value.trim(),pass=$('#liPass').value;
   if(!validEmail(email))return showMsg('loginMsg','Please enter a valid email address.',false);
   if(!pass)return showMsg('loginMsg','Please enter your password.',false);
-  showMsg('loginMsg','✓ Login design preview successful. Opening your dashboard…',true);
-  setTimeout(function(){location.href='dashboard.html'},900);});
-/* contact (preview only) */
+  showMsg('loginMsg','Student accounts are not connected yet — backend setup is pending.',false);});
+/* contact (message sending not connected yet) */
 var contact=$('#contactForm');
 if(contact)contact.addEventListener('submit',function(ev){ev.preventDefault();
   if($('#ctName').value.trim().length<2)return showMsg('contactMsg','Please enter your name.',false);
   if(!validEmail($('#ctEmail').value.trim()))return showMsg('contactMsg','Please enter a valid email address.',false);
   if($('#ctText').value.trim().length<5)return showMsg('contactMsg','Please write your message.',false);
-  showMsg('contactMsg','✓ Thank you! This is the Stage 1 design preview — message sending will be connected in Stage 2.',true);
+  showMsg('contactMsg','Thank you for writing. Message sending is not connected yet, so your message was not delivered.',false);
   contact.reset();});
 /* dashboard greeting + level */
 var hello=$('#dashHello');
