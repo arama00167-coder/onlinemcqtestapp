@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Login — Online MCQ Test</title><meta name="description" content="Log in to your Online MCQ Test student account.">
+<link rel="canonical" href="https://onlinemcqtestapp.vercel.app/login.html">
+<meta property="og:title" content="Student Login — Online MCQ Test"><meta property="og:description" content="Log in to your Online MCQ Test student account.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='15' fill='%236366F1'/%3E%3Cellipse cx='24' cy='24' rx='22' ry='9' fill='none' stroke='%23F59E0B' stroke-width='3' transform='rotate(-22 24 24)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>try{var t=localStorage.getItem('omt_theme');if(t)document.documentElement.dataset.theme=t}catch(x){}</script>
+</head><body><header><div class="wrap nav">
+<a class="logo" href="index.html" aria-label="Online MCQ Test home"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06B6D4"/><stop offset=".55" stop-color="#6366F1"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs><circle cx="24" cy="24" r="14" fill="url(#lg)"/><ellipse cx="24" cy="24" rx="22" ry="9" fill="none" stroke="#F59E0B" stroke-width="2.6" transform="rotate(-22 24 24)"/><text x="24" y="30" text-anchor="middle" font-size="16" font-weight="800" fill="#fff" font-family="inherit">✓</text></svg><span>Online <b>MCQ Test</b></span></a>
+<nav class="menu" id="menu" aria-label="Main menu">
+<a href="index.html">Home</a>
+<div class="drop"><button type="button" aria-haspopup="true">Education Levels ▾</button>
+<div class="drop-menu"><a href="beginner.html"><span class="ic">🌱</span><span>Beginner Learning<small>Start from zero, step by step</small></span></a><a href="school.html"><span class="ic">🏫</span><span>School<small>Nursery to Class 10</small></span></a><a href="college.html"><span class="ic">🎓</span><span>College<small>1st Year, 2nd Year &amp; A-Levels</small></span></a><a href="university.html"><span class="ic">🏛️</span><span>University<small>ADP, BS, BBA, MA &amp; MSc</small></span></a><a href="competitive-exams.html"><span class="ic">🏆</span><span>Competitive Exams<small>MDCAT, ECAT, NTS, CSS &amp; PMS</small></span></a></div></div>
+<a href="subjects.html">Subjects</a>
+<a href="daily-quiz.html">Daily Quiz</a>
+<a href="practice-tests.html">Practice Tests</a>
+<a href="about.html">About</a>
+<a href="contact.html">Contact</a>
+</nav>
+<div class="actions">
+<button class="icon-btn" id="themeBtn" type="button" aria-label="Switch light / dark mode">🌙</button>
+<a class="btn btn-ghost btn-sm" href="login.html">Login</a>
+<a class="btn btn-pri btn-sm" href="register.html">Register Free</a>
+<button class="icon-btn burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
+</div></div></header>
+<section><div class="wrap"><div class="auth-wrap">
+<div class="auth-side"><h2>Welcome back 👋</h2>
+<p>Log in to continue your learning journey on Online MCQ Test.</p>
+<ul><li>📚 Your subjects &amp; chapters in one place</li><li>📅 Daily Quiz streak</li>
+<li>📊 Results &amp; progress dashboard</li></ul></div>
+<div class="auth-form"><h2 style="margin-top:0">Student Login</h2>
+<div class="note">ℹ️ <strong>Design preview:</strong> real student accounts will be connected in Stage 2. For now this form only previews the login flow in your browser.</div>
+<div class="msg" id="loginMsg" role="status"></div>
+<form id="loginForm" novalidate>
+<div class="field"><label for="liEmail">Email address</label>
+<input id="liEmail" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+<div class="field"><label for="liPass">Password</label>
+<div class="pass-wrap"><input id="liPass" type="password" autocomplete="current-password" placeholder="Your password" required>
+<button type="button" class="toggle-pass" aria-label="Show or hide password">👁️</button></div></div>
+<button class="btn btn-pri" type="submit" style="width:100%">Login</button>
+<p style="text-align:center;color:var(--muted)">New to Online MCQ Test? <a class="more" href="register.html">Create a free account</a></p>
+</form></div></div></div></section><footer><div class="wrap">
+<div class="foot-grid">
+<div><a class="logo" href="index.html" style="color:#fff"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06B6D4"/><stop offset=".55" stop-color="#6366F1"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs><circle cx="24" cy="24" r="14" fill="url(#lg)"/><ellipse cx="24" cy="24" rx="22" ry="9" fill="none" stroke="#F59E0B" stroke-width="2.6" transform="rotate(-22 24 24)"/><text x="24" y="30" text-anchor="middle" font-size="16" font-weight="800" fill="#fff" font-family="inherit">✓</text></svg><span>Online <b>MCQ Test</b></span></a>
+<p>One place to learn and practise — from a child's first letters to university semesters and competitive exams.</p></div>
+<div><h4>Education Levels</h4><a href="beginner.html">Beginner Learning</a><a href="school.html">School</a><a href="college.html">College</a><a href="university.html">University</a><a href="competitive-exams.html">Competitive Exams</a></div>
+<div><h4>Practice</h4><a href="subjects.html">All Subjects</a><a href="search.html">Search Quizzes</a>
+<a href="daily-quiz.html">Daily Quiz</a><a href="practice-tests.html">Practice Tests</a></div>
+<div><h4>Online MCQ Test</h4><a href="about.html">About Us</a><a href="contact.html">Contact Us</a>
+<a href="login.html">Student Login</a><a href="register.html">Create Account</a><a href="dashboard.html">Student Dashboard</a></div>
+</div>
+<div class="foot-bottom">© <span id="year">2026</span> Online MCQ Test — Learn. Practise. Succeed.</div>
+</div></footer>
+<script src="catalogue.js"></script><script src="app.js"></script></body></html>
