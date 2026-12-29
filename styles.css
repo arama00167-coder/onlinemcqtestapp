@@ -153,9 +153,11 @@ footer{background:#0D1230;color:#C3CBF5;padding:44px 0 0;margin-top:0}
 footer h4{color:#fff;margin:0 0 14px}footer a{display:block;padding:5px 0}footer a:hover{color:#fff}
 .foot-bottom{border-top:1px solid rgba(255,255,255,.14);padding:20px 0;text-align:center;font-size:.92rem}
 .hidden{display:none!important}
-@media(max-width:1020px){.menu{display:none}.burger{display:block}
+@media(max-width:1380px){.nav{gap:8px}.menu>a,.drop>button{padding:7px 5px;font-size:.83rem}.logo{font-size:1.05rem}.actions{gap:6px}}
+@media(max-width:1180px){.menu{display:none}.burger{display:block}
  .menu.open{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;background:var(--surface);padding:14px 4%;border-bottom:1px solid var(--line);box-shadow:var(--shadow);max-height:78vh;overflow:auto}
- .menu.open .drop-menu{position:static;box-shadow:none;border:0;display:block;padding:0 0 6px 14px;min-width:0}
+ .menu.open .drop-menu{position:static;box-shadow:none;border:0;display:block;padding:0 0 6px 14px;min-width:0}}
+@media(max-width:1020px){
  .hero-in{grid-template-columns:1fr;padding:40px 0 46px;gap:28px}.orbit{height:292px;max-width:400px;margin:0 auto;width:100%}
  .split,.auth-wrap,.dash{grid-template-columns:1fr}.side{position:static}
  .foot-grid{grid-template-columns:1fr 1fr}.actions .btn-ghost{display:none}}
@@ -228,3 +230,24 @@ html[data-theme=dark] .msg.info{background:#1E3A5F;color:#BFDBFE}
  .ring.r1{width:158px;height:158px}.ring.r2{width:196px;height:196px}
  .hero-stats{gap:14px}
 }
+/* AnimatedContent (React Bits) — vanilla equivalent: scroll-in rise + fade,
+   0.8s power3.out, 0.08s stagger, slight blur clearing, once only.
+   Initial hidden state applies ONLY when JS runs (html.js), so no-JS,
+   SEO crawlers and print always see the content. */
+html.js [data-ac],html.js [data-ac-stagger]>*,html.js [data-ac-mount]>*{
+ --ac-dist:44px;opacity:0;transform:translateY(var(--ac-dist));filter:blur(6px);
+ transition:opacity .8s cubic-bezier(.22,1,.36,1) var(--ac-delay,0s),
+            transform .8s cubic-bezier(.22,1,.36,1) var(--ac-delay,0s),
+            filter .8s cubic-bezier(.22,1,.36,1) var(--ac-delay,0s);
+ will-change:opacity,transform}
+html.js [data-ac].ac-in,html.js [data-ac-stagger]>.ac-in,html.js [data-ac-mount]>.ac-in{
+ opacity:1;transform:none;filter:blur(0)}
+html.js .ac-done{will-change:auto;filter:none;transition:none}
+@media(max-width:767px){
+ html.js [data-ac],html.js [data-ac-stagger]>*,html.js [data-ac-mount]>*{--ac-dist:28px}}
+@media(prefers-reduced-motion:reduce){
+ html.js [data-ac],html.js [data-ac-stagger]>*,html.js [data-ac-mount]>*{
+  opacity:1!important;transform:none!important;filter:none!important}}
+@media print{
+ html.js [data-ac],html.js [data-ac-stagger]>*,html.js [data-ac-mount]>*{
+  opacity:1!important;transform:none!important;filter:none!important}}
